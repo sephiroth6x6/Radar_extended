@@ -1,0 +1,42 @@
+name: Radar extended
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/**','build.ps1','.github/workflows/windows.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: POEFixer/Radar
+          ref: 34f735f71e7864c2d4892dfe3e5a93492242e456
+          path: base
+      - uses: actions/checkout@v4
+        with:
+          repository: nlohmann/json
+          ref: v3.11.3
+          path: json
+      - uses: microsoft/setup-msbuild@v2
+      - run: ./build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Radar-extended
+          path: Radar-extended.zip
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Radar-extended
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v0.1.$GITHUB_RUN_NUMBER" Radar-extended.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Radar extended 0.1.$GITHUB_RUN_NUMBER" --notes "Windows x64 test build. Not tested in game."
