@@ -1,0 +1,159 @@
+    Options opts;
+    std::mutex guard;
+    std::map<std::string,ComPtr<ID3D11ShaderResourceView>> textures;
+    fs::path home;
+    std::string notice;
+    char query[96]{},title[96]{},pattern[384]{};
+    Style draft;
+    int edit=-1,bulk=30;
+    bool dirty=false,loaded=false;
+    void save(){
+        if(!loaded)return;
+        try{
+            fs::create_directories(home/"config");
+            auto temp=home/"config/extended.tmp";
+            std::ofstream out(temp);out<<Json(opts).dump(2);out.close();
+            if(!out||!MoveFileExW(temp.c_str(),(home/"config/extended.json").c_str(),MOVEFILE_REPLACE_EXISTING))throw 1;
+            dirty=false;
+        }catch(...){notice="Cannot save config/extended.json";}
+    }
+    void load(){
+        home=DirectoryPath();opts=Options{};loaded=false;notice.clear();
+        try{
+            std::ifstream in(home/"config/extended.json");
+            if(in)opts=Json::parse(in).get<Options>();
+            else {
+                auto src=Json::parse(std::ifstream(home/"assets/icons.json"));
+                for(auto& [group,items]:src.items())for(auto& [name,val]:items.items()){
+                    Style s;s.group=group;s.name=name;
+                    if(name=="-1")s.name=group=="POIMonsters"?"POI Monster":"Other Important";
+                    s.x=val.at("CX");s.y=val.at("CY");s.size=val.at("Scale").get<int>();
+                    s.visible=s.size>0;if(!s.size)s.size=16;
+                    if(name=="Rare Monster"){s.color={.25f,.61f,1};s.width=4;}
+                    s.path=name=="Rare Monster"||name=="Shrine";
+                    opts.items.push_back(s);
+                }
+                Style t;t.name="Transition";t.group="OtherImportantObjects";t.x=0;t.y=2;opts.items.push_back(t);
+            }
+            opts.limit=std::clamp(opts.limit,1,4096);
+            for(auto& s:opts.items){
+                s.size=std::clamp(s.size,1,128);s.width=std::clamp(s.width,1,10);
+                s.x=std::clamp(s.x,0,13);s.y=std::clamp(s.y,0,76);
+                if(s.file.find_first_of("/\\:")!=std::string::npos||s.file=="..")s.file.clear();
+            }
+            loaded=true;
+        }catch(...){notice="Invalid Radar configuration. Check assets/icons.json and config/extended.json.";}
+    }
+    ImTextureID image(const Style& s){
+        if(!ctx()->D3DDevice)return 0;
+        auto& key=s.file;
+        if(!textures.count(key))textures[key]=loadTexture(ctx()->D3DDevice,key.empty()?home/"assets/icons.png":home/"assets/custom"/fs::u8path(key));
+        return reinterpret_cast<ImTextureID>(textures[key].Get());
+    }
+    static ImVec2 uv(const Style& s,int corner=0){
+        return s.file.empty()?ImVec2((s.x+corner)/14.f,(s.y+corner)/77.f):ImVec2(float(corner),float(corner));
+    }
+    void selector(Style& s){
+        auto id=image(s);
+        if(id?ImGui::ImageButton("select",id,{23,23},uv(s),uv(s,1)):ImGui::Button("Icon"))ImGui::OpenPopup("picker");
+        if(ImGui::BeginPopup("picker")){
+            std::error_code ec;
+            for(fs::directory_iterator it(home/"assets/custom",ec),end;!ec&&it!=end;it.increment(ec)){
+                Style local;local.file=utf(it->path().filename().wstring());
+                if(auto tex=image(local)){
+                    ImGui::Image(tex,{22,22});ImGui::SameLine();
+                    if(ImGui::Selectable(local.file.c_str())){s.file=local.file;dirty=true;}
+                }
+            }
+            if(ImGui::BeginChild("atlas",{510,320})){
+                Style cell;auto atlas=image(cell);
+                if(atlas)for(int j=0;j<1078;++j){
+                    if(j%14)ImGui::SameLine(0,2);
+                    cell.x=j%14;cell.y=j/14;ImGui::PushID(j);
+                    if(ImGui::ImageButton("i",atlas,{22,22},uv(cell),uv(cell,1))){
+                        s.file.clear();s.x=cell.x;s.y=cell.y;dirty=true;ImGui::CloseCurrentPopup();}
+                    ImGui::PopID();
+                }
+            }ImGui::EndChild();ImGui::EndPopup();
+        }
+    }
+    void importIcon(){
+        wchar_t file[4096]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.lpstrFile=file;dialog.nMaxFile=4096;
+        dialog.lpstrFilter=L"Images\0*.png;*.jpg;*.jpeg;*.webp\0";dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
+        if(!GetOpenFileNameW(&dialog))return;
+        try{
+            fs::path p(file);auto dir=home/"assets/custom";fs::create_directories(dir);
+            if(fs::file_size(p)>2097152)throw 1;
+            auto view=loadTexture(ctx()->D3DDevice,p);if(!view)throw 1;
+            auto dest=dir/p.filename();if(!fs::exists(dest)||!fs::equivalent(p,dest))fs::copy_file(p,dest);
+            draft.file=utf(p.filename().wstring());textures[draft.file]=view;notice="Icon imported";
+        }catch(...){notice="Import failed. Check filename, Windows image codec and 2 MB limit.";}
+    }
+    void toggle(const char* label,bool& b){dirty|=ImGui::Checkbox(label,&b);}
+    void overview(){
+        ImGui::InputTextWithHint("##filter","Search icons",query,sizeof query);
+        ImGui::SetNextItemWidth(90);ImGui::InputInt("Set all size",&bulk);ImGui::SameLine();
+        if(ImGui::Button("Apply")){for(auto& s:opts.items)if(s.overview)s.size=std::clamp(bulk,1,128);dirty=true;}
+        std::set<std::string> seen;
+        for(auto& a:opts.items){
+            if(!a.overview||!seen.insert(a.group).second)continue;
+            std::string label;for(char c:a.group){if(c>='A'&&c<='Z'&&!label.empty()&&label.back()!=' '&&label.back()>='a')label+=' ';label+=c;}
+            if(!ImGui::CollapsingHeader(label.c_str(),ImGuiTreeNodeFlags_DefaultOpen))continue;
+            ImGui::PushID(&a);
+            if(ImGui::BeginTable("items",5,ImGuiTableFlags_RowBg|ImGuiTableFlags_SizingStretchProp)){
+                for(auto h:{"Name","Icon","Size (px)","Visible","Pathing"})ImGui::TableSetupColumn(h);
+                ImGui::TableHeadersRow();
+                for(auto& s:opts.items)if(s.group==a.group&&s.overview&&lower(s.name).find(lower(query))!=std::string::npos){
+                    ImGui::PushID(&s);ImGui::TableNextColumn();ImGui::TextUnformatted(s.name.c_str());
+                    ImGui::TableNextColumn();selector(s);ImGui::TableNextColumn();ImGui::SetNextItemWidth(115);
+                    dirty|=ImGui::SliderInt("##size",&s.size,1,128,"%d",ImGuiSliderFlags_AlwaysClamp);
+                    ImGui::TableNextColumn();toggle("##visible",s.visible);ImGui::TableNextColumn();
+                    if(s.name!="Self"||!s.match.empty())toggle("##path",s.path);ImGui::PopID();
+                }ImGui::EndTable();
+            }ImGui::PopID();
+        }
+    }
+    void clearDraft(){draft=Style{};draft.overview=false;title[0]=pattern[0]=0;edit=-1;}
+    void custom(){
+        if(ImGui::Button("Import icon"))importIcon();ImGui::SameLine();selector(draft);
+        ImGui::InputText("Target name",title,sizeof title);ImGui::InputText("Match",pattern,sizeof pattern);
+        ImGui::Checkbox("Name (player name or metadata basename)",&draft.byName);
+        ImGui::Checkbox("Exact match",&draft.exact);ImGui::SameLine();ImGui::Checkbox("add to overview",&draft.overview);
+        ImGui::Checkbox("Visible",&draft.visible);ImGui::SameLine();ImGui::Checkbox("Pathing",&draft.path);
+        ImGui::SliderInt("Size",&draft.size,1,128,"%d",ImGuiSliderFlags_AlwaysClamp);
+        if(ImGui::Button(edit<0?"Add target":"Save target")&&title[0]&&pattern[0]){
+            draft.name=title;draft.match=pattern;draft.group="Custom Icons";
+            if(edit<0)opts.items.push_back(draft);else opts.items[edit]=draft;
+            clearDraft();dirty=true;
+        }ImGui::SameLine();if(ImGui::Button("Cancel"))clearDraft();
+        for(int i=0;i<int(opts.items.size());++i){
+            auto& s=opts.items[i];if(s.match.empty())continue;
+            ImGui::PushID(i);ImGui::Separator();ImGui::Text("%s  |  %s",s.name.c_str(),s.match.c_str());
+            toggle("add to overview",s.overview);ImGui::SameLine();toggle("Visible",s.visible);ImGui::SameLine();toggle("Pathing",s.path);
+            ImGui::SameLine();if(ImGui::Button("Edit")){
+                edit=i;draft=s;snprintf(title,sizeof title,"%s",s.name.c_str());snprintf(pattern,sizeof pattern,"%s",s.match.c_str());}
+            ImGui::SameLine();bool del=ImGui::Button("Delete");ImGui::PopID();
+            if(del){opts.items.erase(opts.items.begin()+i);clearDraft();dirty=true;break;}
+        }
+    }
+    void pathing(){
+        bool nearOnly=!opts.all;
+        if(ImGui::Checkbox("nearest",&nearOnly)){opts.all=false;dirty=true;}ImGui::SameLine();
+        bool all=opts.all;if(ImGui::Checkbox("all",&all)){opts.all=true;dirty=true;}
+        toggle("Use walkable terrain",opts.walk);
+        if(ImGui::BeginCombo("Add path","Select entity")){
+            for(auto& s:opts.items)if(!s.path&&(s.name!="Self"||!s.match.empty())){
+                ImGui::PushID(&s);if(ImGui::Selectable(s.name.c_str())){dirty=true;s.path=true;}ImGui::PopID();}
+            ImGui::EndCombo();
+        }
+        for(auto& s:opts.items)if(s.path){
+            ImGui::PushID(&s);ImGui::Separator();
+            if(auto id=image(s)){ImGui::Image(id,{20,20},uv(s),uv(s,1));ImGui::SameLine();}
+            ImGui::TextUnformatted(s.name.c_str());ImGui::SameLine();
+            dirty|=ImGui::ColorEdit3("Line color",s.color.data(),ImGuiColorEditFlags_NoInputs);
+            ImGui::SameLine();ImGui::SetNextItemWidth(145);
+            dirty|=ImGui::SliderInt("Line width",&s.width,1,10,"%d px",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SameLine();if(ImGui::Button("x")){s.path=false;dirty=true;}
+            ImGui::PopID();
+        }
+    }
