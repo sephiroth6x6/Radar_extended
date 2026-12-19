@@ -24,8 +24,8 @@ jobs:
       - run: ./build.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: Radar-extended
-          path: Radar-extended.zip
+          name: Radar_extended
+          path: Radar_extended.zip
           if-no-files-found: error
   release:
     if: github.event_name == 'workflow_dispatch'
@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Radar-extended
+          name: Radar_extended
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v0.1.$GITHUB_RUN_NUMBER" Radar-extended.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Radar extended 0.1.$GITHUB_RUN_NUMBER" --notes "Windows x64 test build. Not tested in game."
+        run: gh release create "v0.1.$GITHUB_RUN_NUMBER" Radar_extended.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Radar extended 0.1.$GITHUB_RUN_NUMBER" --notes "Windows x64 test build. Not tested in game."

@@ -35,7 +35,7 @@ namespace I18n = PluginSDK::I18n;
 
 class RadarPlugin : public PluginSDK::Plugin {
 public:
-    const char* GetName() const override { return "Radar-extended"; }
+    const char* GetName() const override { return "Radar extended"; }
     bool        WantsOverlay() const override { return true; }
 
     void OnEnable(bool /*isGameAttached*/) override {
@@ -301,8 +301,8 @@ extern "C" PLUGIN_API void DestroyPlugin(PluginSDK::Plugin* p) {
 
 // Plugin info: the host checks it before CreatePlugin; the publish tool reads it.
 POEFIXER_PLUGIN_INFO(
-    "Radar-extended",
-    "Radar-extended",
+    "Radar extended",
+    "Radar_extended",
     "0.1.0",
     "sephiroth6x6 / POEFixer",
     "Draws nearby monsters, NPCs, chests, area transitions and the walkable map on the in-game large map.")

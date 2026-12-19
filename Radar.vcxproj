@@ -34,14 +34,14 @@
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <OutDir>$(SolutionDir)x64\Release\Plugins\Radar-extended\</OutDir>
+    <OutDir>$(SolutionDir)x64\Release\Plugins\Radar_extended\</OutDir>
     <IntDir>$(Configuration)\</IntDir>
-    <TargetName>Radar-extended</TargetName>
+    <TargetName>Radar_extended</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <OutDir>$(SolutionDir)x64\Debug\Plugins\Radar-extended\</OutDir>
+    <OutDir>$(SolutionDir)x64\Debug\Plugins\Radar_extended\</OutDir>
     <IntDir>$(Configuration)\</IntDir>
-    <TargetName>Radar-extended</TargetName>
+    <TargetName>Radar_extended</TargetName>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>

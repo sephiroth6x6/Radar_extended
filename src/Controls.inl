@@ -47,7 +47,7 @@
     ImTextureID image(const Style& s){
         if(!ctx()->D3DDevice)return 0;
         auto& key=s.file;
-        if(!textures.count(key))textures[key]=loadTexture(ctx()->D3DDevice,key.empty()?home/"assets/icons.png":home/"assets/custom"/fs::u8path(key));
+        if(!textures.count(key))textures[key]=loadTexture(ctx()->D3DDevice,key.empty()?home/"assets/icons.png":home/"assets/custom"/fs::path(std::u8string(key.begin(),key.end())));
         return reinterpret_cast<ImTextureID>(textures[key].Get());
     }
     static ImVec2 uv(const Style& s,int corner=0){
