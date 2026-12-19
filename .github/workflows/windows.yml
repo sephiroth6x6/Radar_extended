@@ -39,4 +39,4 @@ jobs:
           name: Radar_extended
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v0.1.$GITHUB_RUN_NUMBER" Radar_extended.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Radar extended 0.1.$GITHUB_RUN_NUMBER" --notes "Windows x64 test build. Not tested in game."
+        run: gh release create "v0.1.0" Radar_extended.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Radar extended 0.1.0" --notes "Windows x64 test build. Not tested in game."

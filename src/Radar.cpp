@@ -301,8 +301,8 @@ extern "C" PLUGIN_API void DestroyPlugin(PluginSDK::Plugin* p) {
 
 // Plugin info: the host checks it before CreatePlugin; the publish tool reads it.
 POEFIXER_PLUGIN_INFO(
-    "Radar extended",
     "Radar_extended",
+    "Radar extended",
     "0.1.0",
     "sephiroth6x6 / POEFixer",
     "Draws nearby monsters, NPCs, chests, area transitions and the walkable map on the in-game large map.")
