@@ -1,0 +1,161 @@
+{
+    "BaseIcons": {
+        "Friendly": {
+            "CX": 1,
+            "CY": 0,
+            "Scale": 15.0
+        },
+        "Leader": {
+            "CX": 3,
+            "CY": 1,
+            "Scale": 25.0
+        },
+        "Magic Monster": {
+            "CX": 6,
+            "CY": 3,
+            "Scale": 30.0
+        },
+        "NPC": {
+            "CX": 3,
+            "CY": 0,
+            "Scale": 15.0
+        },
+        "Normal Monster": {
+            "CX": 0,
+            "CY": 14,
+            "Scale": 30.0
+        },
+        "Pinnacle Boss Not Attackable": {
+            "CX": 6,
+            "CY": 6,
+            "Scale": 30.0
+        },
+        "Player": {
+            "CX": 2,
+            "CY": 0,
+            "Scale": 15.0
+        },
+        "Rare Monster": {
+            "CX": 4,
+            "CY": 57,
+            "Scale": 30.0
+        },
+        "Self": {
+            "CX": 0,
+            "CY": 0,
+            "Scale": 0.0
+        },
+        "Shrine": {
+            "CX": 7,
+            "CY": 0,
+            "Scale": 30.0
+        },
+        "Special NPC": {
+            "CX": 13,
+            "CY": 42,
+            "Scale": 30.0
+        },
+        "Unique Monster": {
+            "CX": 6,
+            "CY": 57,
+            "Scale": 30.0
+        }
+    },
+    "BreachIcons": {
+        "Breach Chest": {
+            "CX": 1,
+            "CY": 2,
+            "Scale": 20.0
+        }
+    },
+    "ChestIcons": {
+        "All Other Chest": {
+            "CX": 10,
+            "CY": 10,
+            "Scale": 15.0
+        },
+        "Jeweller's Strongbox": {
+            "CX": 11,
+            "CY": 60,
+            "Scale": 35.0
+        },
+        "Large Strongbox": {
+            "CX": 8,
+            "CY": 62,
+            "Scale": 35.0
+        },
+        "Magic Chests": {
+            "CX": 2,
+            "CY": 70,
+            "Scale": 25.0
+        },
+        "Omen Chest": {
+            "CX": 3,
+            "CY": 58,
+            "Scale": 40.0
+        },
+        "Rare Chests": {
+            "CX": 1,
+            "CY": 70,
+            "Scale": 30.0
+        },
+        "Researcher's Strongbox": {
+            "CX": 6,
+            "CY": 62,
+            "Scale": 35.0
+        },
+        "Strongbox": {
+            "CX": 1,
+            "CY": 58,
+            "Scale": 30.0
+        }
+    },
+    "DeliriumIcons": {
+        "Delirium Bomb": {
+            "CX": 11,
+            "CY": 37,
+            "Scale": 15.0
+        },
+        "Delirium Spawner": {
+            "CX": 1,
+            "CY": 40,
+            "Scale": 15.0
+        }
+    },
+    "ExpeditionIcons": {
+        "Cavern Entrance": {
+            "CX": 0,
+            "CY": 2,
+            "Scale": 50.0
+        },
+        "Chest Quantity Remnant": {
+            "CX": 11,
+            "CY": 40,
+            "Scale": 60.0
+        },
+        "Logbook": {
+            "CX": 4,
+            "CY": 40,
+            "Scale": 50.0
+        },
+        "Splinter Chest": {
+            "CX": 4,
+            "CY": 40,
+            "Scale": 55.0
+        }
+    },
+    "OtherImportantObjects": {
+        "-1": {
+            "CX": 1,
+            "CY": 37,
+            "Scale": 30.0
+        }
+    },
+    "POIMonsters": {
+        "-1": {
+            "CX": 12,
+            "CY": 44,
+            "Scale": 30.0
+        }
+    }
+}
