@@ -2,7 +2,7 @@ name: Radar extended
 on:
   workflow_dispatch:
   push:
-    paths: ['src/**','build.ps1','.github/workflows/windows.yml']
+    paths: ['releases/v*.md','src/**','build.ps1','.github/workflows/windows.yml']
 permissions:
   contents: read
 jobs:
@@ -28,15 +28,21 @@ jobs:
           path: Radar_extended.zip
           if-no-files-found: error
   release:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release v0.1.1'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: Radar_extended
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v0.1.0" Radar_extended.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Radar extended 0.1.0" --notes "Windows x64 test build. Not tested in game."
+        run: |
+          set -eu
+          unzip -t Radar_extended.zip
+          unzip -Z1 Radar_extended.zip | grep -Fx 'Plugins/Radar_extended/Radar_extended.dll'
+          gh release create v0.1.1 Radar_extended.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Radar extended 0.1.1" --notes-file releases/v0.1.1.md
+          gh release view v0.1.1 --json url,assets

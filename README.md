@@ -2,9 +2,16 @@
 
 Based on [POEFixer/Radar](https://github.com/POEFixer/Radar/tree/34f735f71e7864c2d4892dfe3e5a93492242e456), SDK v6, POE2Fixer 364+. The build overlays the files in src and Radar.vcxproj on that revision. The original atlas and preset positions come from the supplied legacy plugin.
 
+## Version 0.1.1
+
+[Änderungen und Bedienung auf Deutsch](releases/v0.1.1.md) · [Release history](CHANGELOG.md)
+
+- **Objects → Entity Explorer** lists SDK entities while open. Use Pause, Refresh, Copy or + Add to create an exact metadata rule. Distances are grid units.
+- **Icon Management → Custom → Categories & Entities** lets you drag entries to a category and rename them without changing detection. Previous settings are read with defaults for the additional fields.
+
 ## Install
 
-In Plugins → Plugin Manager → Add from GitHub enter https://github.com/sephiroth6x6/Radar_extended after the first published release. Alternatively extract the release ZIP in the POE2Fixer folder. Disable the original Radar to prevent duplicate markers. Enable Radar_extended and open the large map outside town.
+In Plugins → Plugin Manager → Add from GitHub enter https://github.com/sephiroth6x6/Radar_extended. Alternatively extract the release ZIP in the POE2Fixer folder. Disable the original Radar to prevent duplicate markers. Enable Radar_extended and open the large map outside town.
 
 ## Smoke test
 
@@ -15,8 +22,8 @@ In Plugins → Plugin Manager → Add from GitHub enter https://github.com/sephi
 
 ## Scope
 
-Large map only. No movement automation. Name matching uses player name or the metadata basename. WIC image support depends on installed Windows codecs. The Objects tab currently filters entity types. Legacy campaign and endgame POI editing, edge arrows, minimap and reward-specific Expedition detection are not implemented. The search uses four-way terrain cells with a 900,000-cell exploration limit. Not tested inside the game.
+Large map only. No movement automation. Name matching uses player name or the metadata basename. WIC image support depends on installed Windows codecs. Objects includes the Entity Explorer and Object Filters. Legacy campaign and endgame POI editing, edge arrows, minimap and reward-specific Expedition detection are not implemented. The search uses four-way terrain cells with a 900,000-cell exploration limit. Not tested inside the game.
 
 ## Build
 
-See .github/workflows/windows.yml for dependencies and build.ps1 for packaging. Push builds produce an Actions artifact. Manual runs publish the tested build layout as Radar_extended.zip. A successful build verifies compilation and package structure only.
+See .github/workflows/windows.yml for dependencies and build.ps1 for packaging. Push builds produce an Actions artifact. Adding a versioned release note on main or running the workflow manually publishes Radar_extended.zip after validation. A successful build verifies compilation and package structure only.

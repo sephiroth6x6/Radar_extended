@@ -23,17 +23,19 @@ using T=PluginSDK::EntityType;
 using S=PluginSDK::EntitySubtype;
 using State=PluginSDK::EntityState;
 struct Style {
-    std::string group,name,match,file;
+    std::string group,name,match,file,originalName;
+    int sourceType=-1;
     int x=0,y=0,size=30,width=3;
     bool visible=true,path=false,overview=true,exact=false,byName=false;
     std::array<float,3> color{1,.84f,.22f};
-    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Style,group,name,match,file,x,y,size,width,visible,path,overview,exact,byName,color)
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Style,group,name,match,file,x,y,size,width,visible,path,overview,exact,byName,color,sourceType,originalName)
 };
 struct Options {
     bool all=false,walk=true,town=true,foreground=true,pause=true,overlay=true,opened=false;
     int limit=512;
     std::vector<Style> items;
-    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Options,all,walk,town,foreground,pause,overlay,opened,limit,items)
+    std::map<std::string,std::string> groups;
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Options,all,walk,town,foreground,pause,overlay,opened,limit,items,groups)
 };
 static std::string utf(const std::wstring& s){
     int len=WideCharToMultiByte(CP_UTF8,0,s.data(),int(s.size()),nullptr,0,nullptr,nullptr);

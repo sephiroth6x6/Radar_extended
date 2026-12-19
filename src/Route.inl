@@ -17,7 +17,7 @@
             size_t index=opts.items.size();
             for(size_t i=0;i<opts.items.size();i++){
                 auto& s=opts.items[i];
-                if(s.match.empty()){if(s.name==cat)index=i;continue;}
+                if(s.match.empty()){if(s.originalName==cat)index=i;continue;}
                 if(self)continue;
                 auto& value=s.byName?name:meta;auto term=lower(s.match);
                 if(s.exact?value==term:value.find(term)!=std::string::npos){index=i;break;}
@@ -31,6 +31,14 @@
             if((type==T::Monster&&!m_s.DrawMonsters)||(type==T::NPC&&!m_s.DrawNpcs)||(type==T::Chest&&!m_s.DrawChests)||(type==T::AreaTransition&&!m_s.DrawTransitions))continue;
             auto part=ctx()->Game.GetSnapshot(type);
             paused=part.IsPaused;
+            for(auto& e:part.Entities)if(e.Id!=p.Id)add(e);
+        }
+        // Only request additional, potentially expensive SDK types if a rule needs them.
+        for(T type:{T::Unidentified,T::Renderable,T::Item,T::AzmeriWisp}){
+            if(!std::any_of(opts.items.begin(),opts.items.end(),[type](const Style& s){
+                return !s.match.empty()&&s.sourceType==int(type)&&(s.visible||s.path);
+            }))continue;
+            auto part=ctx()->Game.GetSnapshot(type);
             for(auto& e:part.Entities)if(e.Id!=p.Id)add(e);
         }
         bool needed=false;

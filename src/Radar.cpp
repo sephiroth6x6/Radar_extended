@@ -42,7 +42,7 @@ public:
         if (ctx()->ImGuiContext) {
             ImGui::SetCurrentContext(static_cast<ImGuiContext*>(ctx()->ImGuiContext));
         }
-        std::lock_guard lock(guard);m_s.Load(DirectoryPath());load();clearDraft();nextScan=0;
+        std::lock_guard lock(guard);m_s.Load(DirectoryPath());load();clearDraft();explorer=Explorer{};nextScan=0;
 
         // No grid load here and no OnAreaChange: the event fires when the worker
         // sees the area change, before the new walkable grid may be parsed.
@@ -88,9 +88,17 @@ public:
         }
         if(ImGui::BeginTabItem("Pathing")){pathing();ImGui::EndTabItem();}
         if(ImGui::BeginTabItem("Objects")){
-            toggle("Monsters",m_s.DrawMonsters);toggle("NPCs",m_s.DrawNpcs);
-            toggle("Chests",m_s.DrawChests);toggle("Include opened chests",opts.opened);
-            toggle("Transitions",m_s.DrawTransitions);
+            if(ImGui::BeginTabBar("Object views")){
+                if(ImGui::BeginTabItem("Entity Explorer")){
+                    entityExplorer();ImGui::EndTabItem();
+                }
+                if(ImGui::BeginTabItem("Object Filters")){
+                    toggle("Monsters",m_s.DrawMonsters);toggle("NPCs",m_s.DrawNpcs);
+                    toggle("Chests",m_s.DrawChests);toggle("Include opened chests",opts.opened);
+                    toggle("Transitions",m_s.DrawTransitions);ImGui::EndTabItem();
+                }
+                ImGui::EndTabBar();
+            }
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
@@ -163,7 +171,9 @@ private:
     }
 
 #include "Controls.inl"
+#include "Groups.inl"
 #include "Route.inl"
+#include "Explorer.inl"
     void RefreshWalkableCache() {
         auto current = ctx()->Terrain.GetWalkableGrid();
         if (current.Data() == m_walkable.Data()) return;
@@ -303,6 +313,6 @@ extern "C" PLUGIN_API void DestroyPlugin(PluginSDK::Plugin* p) {
 POEFIXER_PLUGIN_INFO(
     "Radar_extended",
     "Radar extended",
-    "0.1.0",
+    "0.1.1",
     "sephiroth6x6 / POEFixer",
     "Draws nearby monsters, NPCs, chests, area transitions and the walkable map on the in-game large map.")

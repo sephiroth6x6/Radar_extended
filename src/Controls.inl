@@ -3,7 +3,7 @@
     std::map<std::string,ComPtr<ID3D11ShaderResourceView>> textures;
     fs::path home;
     std::string notice;
-    char query[96]{},title[96]{},pattern[384]{};
+    char query[96]{},title[96]{},pattern[4096]{};
     Style draft;
     int edit=-1,bulk=30;
     bool dirty=false,loaded=false;
@@ -41,7 +41,7 @@
                 s.x=std::clamp(s.x,0,13);s.y=std::clamp(s.y,0,76);
                 if(s.file.find_first_of("/\\:")!=std::string::npos||s.file=="..")s.file.clear();
             }
-            loaded=true;
+            initializeGroups();loaded=true;
         }catch(...){notice="Invalid Radar configuration. Check assets/icons.json and config/extended.json.";}
     }
     ImTextureID image(const Style& s){
@@ -65,16 +65,32 @@
                     if(ImGui::Selectable(local.file.c_str())){s.file=local.file;dirty=true;}
                 }
             }
-            if(ImGui::BeginChild("atlas",{510,320})){
+            // Keep the 14 atlas columns at normal widths. Only the visual
+            // wrapping changes on narrow screens, never the texture coordinates.
+            const auto& style=ImGui::GetStyle();
+            const float pad=std::max(1.f,std::floor(ImGui::GetFontSize()*.20f));
+            constexpr float gap=2.f;
+            const float side=22.f+2*pad;
+            const auto screen=ImGui::GetMainViewport()->WorkSize;
+            const float width=std::min(std::max(510.f,14*side+13*gap+style.ScrollbarSize+2),
+                                       std::max(side+style.ScrollbarSize+2,screen.x-80.f));
+            const int rows=std::clamp(int((screen.y-120.f)/(side+gap)),1,10);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(pad,pad));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(gap,gap));
+            if(ImGui::BeginChild("atlas",{width,rows*(side+gap)-gap},ImGuiChildFlags_None,
+                                 ImGuiWindowFlags_AlwaysVerticalScrollbar)){
+                const float available=ImGui::GetContentRegionAvail().x;
+                const int columns=std::clamp(int((available+gap)/(side+gap)),1,14);
                 Style cell;auto atlas=image(cell);
                 if(atlas)for(int j=0;j<1078;++j){
-                    if(j%14)ImGui::SameLine(0,2);
+                    if(j%columns)ImGui::SameLine(0,gap);
                     cell.x=j%14;cell.y=j/14;ImGui::PushID(j);
                     if(ImGui::ImageButton("i",atlas,{22,22},uv(cell),uv(cell,1))){
                         s.file.clear();s.x=cell.x;s.y=cell.y;dirty=true;ImGui::CloseCurrentPopup();}
                     ImGui::PopID();
                 }
-            }ImGui::EndChild();ImGui::EndPopup();
+            }ImGui::EndChild();
+            ImGui::PopStyleVar(2);ImGui::EndPopup();
         }
     }
     void importIcon(){
@@ -97,24 +113,36 @@
         std::set<std::string> seen;
         for(auto& a:opts.items){
             if(!a.overview||!seen.insert(a.group).second)continue;
-            std::string label;for(char c:a.group){if(c>='A'&&c<='Z'&&!label.empty()&&label.back()!=' '&&label.back()>='a')label+=' ';label+=c;}
+            const std::string label=opts.groups.at(a.group)+"###overview_"+a.group;
             if(!ImGui::CollapsingHeader(label.c_str(),ImGuiTreeNodeFlags_DefaultOpen))continue;
             ImGui::PushID(&a);
             if(ImGui::BeginTable("items",5,ImGuiTableFlags_RowBg|ImGuiTableFlags_SizingStretchProp)){
                 for(auto h:{"Name","Icon","Size (px)","Visible","Pathing"})ImGui::TableSetupColumn(h);
                 ImGui::TableHeadersRow();
                 for(auto& s:opts.items)if(s.group==a.group&&s.overview&&lower(s.name).find(lower(query))!=std::string::npos){
-                    ImGui::PushID(&s);ImGui::TableNextColumn();ImGui::TextUnformatted(s.name.c_str());
-                    ImGui::TableNextColumn();selector(s);ImGui::TableNextColumn();ImGui::SetNextItemWidth(115);
+                    const float frame=ImGui::GetFrameHeight();
+                    const float button=23.f+2*ImGui::GetStyle().FramePadding.y;
+                    const float height=std::max(frame,button);
+                    ImGui::TableNextRow(ImGuiTableRowFlags_None,height+2*ImGui::GetStyle().CellPadding.y);
+                    auto column=[height](float itemHeight){
+                        ImGui::TableNextColumn();
+                        ImGui::SetCursorPosY(ImGui::GetCursorPosY()+std::floor((height-itemHeight)*.5f));
+                    };
+                    ImGui::PushID(&s);
+                    column(ImGui::GetTextLineHeight());ImGui::TextUnformatted(s.name.c_str());
+                    column(button);selector(s);
+                    column(frame);ImGui::SetNextItemWidth(115);
                     dirty|=ImGui::SliderInt("##size",&s.size,1,128,"%d",ImGuiSliderFlags_AlwaysClamp);
-                    ImGui::TableNextColumn();toggle("##visible",s.visible);ImGui::TableNextColumn();
-                    if(s.name!="Self"||!s.match.empty())toggle("##path",s.path);ImGui::PopID();
+                    column(frame);toggle("##visible",s.visible);column(frame);
+                    if(s.originalName!="Self"||!s.match.empty())toggle("##path",s.path);ImGui::PopID();
                 }ImGui::EndTable();
             }ImGui::PopID();
         }
     }
     void clearDraft(){draft=Style{};draft.overview=false;title[0]=pattern[0]=0;edit=-1;}
     void custom(){
+        groupManager();
+        if(!ImGui::CollapsingHeader("Custom Targets",ImGuiTreeNodeFlags_DefaultOpen))return;
         if(ImGui::Button("Import icon"))importIcon();ImGui::SameLine();selector(draft);
         ImGui::InputText("Target name",title,sizeof title);ImGui::InputText("Match",pattern,sizeof pattern);
         ImGui::Checkbox("Name (player name or metadata basename)",&draft.byName);
@@ -122,7 +150,7 @@
         ImGui::Checkbox("Visible",&draft.visible);ImGui::SameLine();ImGui::Checkbox("Pathing",&draft.path);
         ImGui::SliderInt("Size",&draft.size,1,128,"%d",ImGuiSliderFlags_AlwaysClamp);
         if(ImGui::Button(edit<0?"Add target":"Save target")&&title[0]&&pattern[0]){
-            draft.name=title;draft.match=pattern;draft.group="Custom Icons";
+            draft.name=title;draft.match=pattern;if(edit<0)draft.group="Custom Icons";
             if(edit<0)opts.items.push_back(draft);else opts.items[edit]=draft;
             clearDraft();dirty=true;
         }ImGui::SameLine();if(ImGui::Button("Cancel"))clearDraft();
@@ -142,7 +170,7 @@
         bool all=opts.all;if(ImGui::Checkbox("all",&all)){opts.all=true;dirty=true;}
         toggle("Use walkable terrain",opts.walk);
         if(ImGui::BeginCombo("Add path","Select entity")){
-            for(auto& s:opts.items)if(!s.path&&(s.name!="Self"||!s.match.empty())){
+            for(auto& s:opts.items)if(!s.path&&(s.originalName!="Self"||!s.match.empty())){
                 ImGui::PushID(&s);if(ImGui::Selectable(s.name.c_str())){dirty=true;s.path=true;}ImGui::PopID();}
             ImGui::EndCombo();
         }
