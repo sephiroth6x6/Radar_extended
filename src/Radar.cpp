@@ -42,7 +42,7 @@ public:
         if (ctx()->ImGuiContext) {
             ImGui::SetCurrentContext(static_cast<ImGuiContext*>(ctx()->ImGuiContext));
         }
-        std::lock_guard lock(guard);m_s.Load(DirectoryPath());load();clearDraft();explorer=Explorer{};nextScan=0;
+        std::lock_guard lock(guard);m_s.Load(DirectoryPath());load();clearDraft();explorer=Explorer{};nextScan=0;applyWideScan();
 
         // No grid load here and no OnAreaChange: the event fires when the worker
         // sees the area change, before the new walkable grid may be parsed.
@@ -53,7 +53,7 @@ public:
     }
 
     void OnDisable() override {
-        std::lock_guard lock(guard);save();textures.clear();marks.clear();routes.clear();
+        std::lock_guard lock(guard);ctx()->Overlay.SetEntityScanFlags(0);ctx()->Overlay.SetIncludeSleepingEntities(false);save();textures.clear();marks.clear();routes.clear();
         m_walkable.Reset();
         for (auto& level : m_levels) std::vector<WalkPoint>().swap(level);
         std::vector<ImVec2>().swap(m_dots);
@@ -89,7 +89,7 @@ public:
         if(ImGui::BeginTabItem("Pathing")){pathing();ImGui::EndTabItem();}
         if(ImGui::BeginTabItem("Objects")){
             if(ImGui::BeginTabBar("Object views")){
-                if(ImGui::BeginTabItem("Entity Explorer")){
+                if(ImGui::BeginTabItem("Data Explorer")){
                     entityExplorer();ImGui::EndTabItem();
                 }
                 if(ImGui::BeginTabItem("Object Filters")){

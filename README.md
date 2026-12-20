@@ -1,12 +1,12 @@
 # Radar extended – Windows x64 test build
 
-Based on [POEFixer/Radar](https://github.com/POEFixer/Radar/tree/34f735f71e7864c2d4892dfe3e5a93492242e456), SDK v6, POE2Fixer 364+. The build overlays the files in src and Radar.vcxproj on that revision. The original atlas and preset positions come from the supplied legacy plugin.
+Based on [POEFixer/Radar](https://github.com/POEFixer/Radar/tree/34f735f71e7864c2d4892dfe3e5a93492242e456), SDK v6, POE2Fixer 364+ (365+ recommended for wider scan). The build overlays the files in src and Radar.vcxproj on that revision. The original atlas and preset positions come from the supplied legacy plugin.
 
-## Version 0.1.1
+## Version 0.1.2 (diagnostic test build)
 
-[Änderungen und Bedienung auf Deutsch](releases/v0.1.1.md) · [Release history](CHANGELOG.md)
+[Änderungen und Bedienung auf Deutsch](releases/v0.1.2.md) · [Release history](CHANGELOG.md)
 
-- **Objects → Entity Explorer** lists SDK entities while open. Use Pause, Refresh, Copy or + Add to create an exact metadata rule. Distances are grid units.
+- **Objects → Data Explorer**: entities (including optional wider sleeping scan), terrain TGT locations, generated area rooms, and JSON snapshot comparison. Optional wider scan needs host 365+ for full support. TGT and room markers are approximate static targets, not confirmed chests.
 - **Icon Management → Custom → Categories & Entities** lets you drag entries to a category and rename them without changing detection. Previous settings are read with defaults for the additional fields.
 
 ## Install

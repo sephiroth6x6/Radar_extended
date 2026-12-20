@@ -37,6 +37,7 @@
             }
             opts.limit=std::clamp(opts.limit,1,4096);
             for(auto& s:opts.items){
+                s.source=std::clamp(s.source,0,3);if(s.source!=0)s.byName=false;
                 s.size=std::clamp(s.size,1,128);s.width=std::clamp(s.width,1,10);
                 s.x=std::clamp(s.x,0,13);s.y=std::clamp(s.y,0,76);
                 if(s.file.find_first_of("/\\:")!=std::string::npos||s.file=="..")s.file.clear();
@@ -145,7 +146,12 @@
         if(!ImGui::CollapsingHeader("Custom Targets",ImGuiTreeNodeFlags_DefaultOpen))return;
         if(ImGui::Button("Import icon"))importIcon();ImGui::SameLine();selector(draft);
         ImGui::InputText("Target name",title,sizeof title);ImGui::InputText("Match",pattern,sizeof pattern);
+        const char* sources[]={"Entity metadata / name","TGT Locations (tile centre)","Area Rooms (room centre)","Entity TGT path"};
+        if(ImGui::Combo("Source",&draft.source,sources,4)&&draft.source!=0)draft.byName=false;
+        ImGui::BeginDisabled(draft.source!=0);
         ImGui::Checkbox("Name (player name or metadata basename)",&draft.byName);
+        ImGui::EndDisabled();
+        if(draft.source==1||draft.source==2)ImGui::TextWrapped("Approximate static target. Chest opening state is not known.");
         ImGui::Checkbox("Exact match",&draft.exact);ImGui::SameLine();ImGui::Checkbox("add to overview",&draft.overview);
         ImGui::Checkbox("Visible",&draft.visible);ImGui::SameLine();ImGui::Checkbox("Pathing",&draft.path);
         ImGui::SliderInt("Size",&draft.size,1,128,"%d",ImGuiSliderFlags_AlwaysClamp);
@@ -156,7 +162,7 @@
         }ImGui::SameLine();if(ImGui::Button("Cancel"))clearDraft();
         for(int i=0;i<int(opts.items.size());++i){
             auto& s=opts.items[i];if(s.match.empty())continue;
-            ImGui::PushID(i);ImGui::Separator();ImGui::Text("%s  |  %s",s.name.c_str(),s.match.c_str());
+            ImGui::PushID(i);ImGui::Separator();ImGui::Text("%s  |  %s  |  %s",s.name.c_str(),sourceText(s.source),s.match.c_str());
             toggle("add to overview",s.overview);ImGui::SameLine();toggle("Visible",s.visible);ImGui::SameLine();toggle("Pathing",s.path);
             ImGui::SameLine();if(ImGui::Button("Edit")){
                 edit=i;draft=s;snprintf(title,sizeof title,"%s",s.name.c_str());snprintf(pattern,sizeof pattern,"%s",s.match.c_str());}

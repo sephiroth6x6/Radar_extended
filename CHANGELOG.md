@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.2](releases/v0.1.2.md) · 2026-12-20
+
+Data Explorer: erweiterter SDK-Scan, TGT- und Room-Daten, Entity-Komponenten, Snapshot-Vergleich, JSON-Export und neue Zielquellen. Diagnostische Testversion.
+
 ## [0.1.1](releases/v0.1.1.md) · 2026-12-19
 
 Entity Explorer, eigene Kategorien, Drag-and-drop und Anzeigenamen. Korrekturen am Icon-Raster und an der Zeilenausrichtung.

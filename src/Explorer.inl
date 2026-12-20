@@ -1,18 +1,21 @@
-    // The settings tab owns these copies. Never retain SDK pointers between refreshes.
     struct ExplorerRow {
-        uint32_t id;
-        int type;
-        float distance;
-        std::string name,subtype,path,search;
+        uint32_t id=0;
+        int source=0, type=-1;
+        float x=0,y=0,distance=0;
+        bool position=false,valid=true,sleeping=false,opened=false;
+        std::string key,name,subtype,path,tgt,components,search;
+        Json data;
     };
     struct Explorer {
         std::vector<ExplorerRow> rows;
         std::vector<int> filtered;
         uint64_t area=0,due=0;
-        int type=-1;
-        bool freeze=false,reverse=false;
+        bool ready=false,roomsSupported=false,roomsReady=false;
+        bool freeze=false,reverse=false,includeInvalid=true,includeSleeping=true,includeUnknown=true;
+        int source=0,type=-1;
         char search[256]{};
-        std::string message;
+        std::string message,areaName;
+        Json baseline=nullptr,latest=nullptr,delta=nullptr;
     } explorer;
     static const char* typeText(int type){
         switch(static_cast<T>(type)){
@@ -41,14 +44,38 @@
             default:return std::to_string(int(kind));
         }
     }
+    static const char* sourceText(int source){
+        switch(source){case 1:return "TGT Locations";case 2:return "Area Rooms";case 3:return "Entity TGT path";default:return "Entity metadata";}
+    }
+    static std::string componentNames(const E& e){
+        const auto& c=e.Components;
+        std::string s;
+#define RADAR_COMPONENT(v) if(c.v){if(!s.empty())s+=", ";s+=#v;}
+        RADAR_COMPONENT(Render) RADAR_COMPONENT(Positioned) RADAR_COMPONENT(Life)
+        RADAR_COMPONENT(Targetable) RADAR_COMPONENT(Chest) RADAR_COMPONENT(Shrine)
+        RADAR_COMPONENT(Player) RADAR_COMPONENT(Npc) RADAR_COMPONENT(Buffs)
+        RADAR_COMPONENT(WorldItem) RADAR_COMPONENT(AreaTransition) RADAR_COMPONENT(MinimapIcon)
+        RADAR_COMPONENT(Stats) RADAR_COMPONENT(Actor) RADAR_COMPONENT(Animated)
+        RADAR_COMPONENT(Base) RADAR_COMPONENT(Charges) RADAR_COMPONENT(Mods)
+        RADAR_COMPONENT(Stack) RADAR_COMPONENT(Transitionable) RADAR_COMPONENT(StateMachine)
+        RADAR_COMPONENT(DiesAfterTime) RADAR_COMPONENT(TriggerableBlockage) RADAR_COMPONENT(OMP)
+#undef RADAR_COMPONENT
+        return s;
+    }
+    void applyWideScan(){
+        ctx()->Overlay.SetIncludeSleepingEntities(opts.wideScan);
+        ctx()->Overlay.SetEntityScanFlags(opts.wideScan?PluginSDK::EntityScan::IncludeSleeping:0);
+    }
     void filterExplorer(){
         auto& x=explorer;
         x.filtered.clear();
         const auto term=lower(x.search);
         for(int i=0;i<int(x.rows.size());++i){
             const auto& r=x.rows[i];
-            if((x.type<0||x.type==r.type)&&r.search.find(term)!=std::string::npos)
-                x.filtered.push_back(i);
+            if(r.source!=x.source||r.search.find(term)==std::string::npos)continue;
+            if(r.source==0&&((x.type>=0&&x.type!=r.type)||(!x.includeInvalid&&!r.valid)||
+               (!x.includeSleeping&&r.sleeping)||(!x.includeUnknown&&r.type==int(T::Unidentified))))continue;
+            x.filtered.push_back(i);
         }
         if(x.reverse)std::reverse(x.filtered.begin(),x.filtered.end());
     }
@@ -57,7 +84,8 @@
         const auto& game=ctx()->Game;
         const auto current=game.GetAreaChangeCounter();
         if(x.area!=current||!game.IsInGame()){
-            x.rows.clear();x.filtered.clear();x.area=current;x.due=0;
+            x.rows.clear();x.filtered.clear();x.area=current;x.due=0;x.ready=false;
+            x.roomsReady=false;x.baseline=nullptr;x.latest=nullptr;x.delta=nullptr;
             x.message.clear();
             if(!game.IsInGame())return;
         }
@@ -65,93 +93,227 @@
         x.due=GetTickCount64()+1000;
         auto snap=game.GetSnapshot();
         if(current!=game.GetAreaChangeCounter()||!snap.Player.IsValid){
+            x.rows.clear();x.filtered.clear();x.ready=false;return;
+        }
+        x.ready=false;x.rows.clear();x.areaName=snap.CurrentAreaName;
+        auto finish=[&](ExplorerRow r){
+            r.position=std::isfinite(r.x)&&std::isfinite(r.y);
+            r.distance=r.position?std::hypot(r.x-snap.Player.GridPositionX,r.y-snap.Player.GridPositionY):0.f;
+            r.position=r.position&&std::isfinite(r.distance);
+            r.search=lower(r.name+" "+r.path+" "+r.tgt+" "+r.subtype+" "+r.components+
+                (r.source==0?std::string(" ")+typeText(r.type):""));
+            r.data["source"]=sourceText(r.source);r.data["path"]=r.path;
+            r.data["grid_x"]=r.position?Json(r.x):Json(nullptr);
+            r.data["grid_y"]=r.position?Json(r.y):Json(nullptr);
+            x.rows.push_back(std::move(r));
+        };
+        std::map<std::string,unsigned> occurrences;
+        for(const auto& e:snap.Entities){
+            if(e.Id==snap.Player.Id)continue;
+            ExplorerRow r;r.id=e.Id;r.type=int(e.EntityType);r.x=e.GridPositionX;r.y=e.GridPositionY;
+            r.valid=e.IsValid;r.sleeping=e.IsSleeping;r.opened=e.IsChestOpened;
+            r.path=utf(e.Path);r.tgt=e.TgtPath;r.name=r.path.substr(r.path.find_last_of("/\\")+1);
+            if(r.name.empty())r.name=typeText(r.type);
+            r.subtype=subText(e.EntitySubtype);r.components=componentNames(e);
+            auto key="entity:"+std::to_string(e.Id)+":"+r.path;
+            r.key=key+":"+std::to_string(occurrences[key]++);
+            r.data=Json{{"id",r.id},{"type",r.type},{"type_name",typeText(r.type)},
+                {"subtype",r.subtype},{"state",int(e.EntityState)},{"zone",int(e.Zone)},
+                {"valid",r.valid},{"sleeping",r.sleeping},{"chest_opened",r.opened},
+                {"tgt_path",r.tgt},{"components",r.components},{"category",category(e)}};
+            if(force&&e.IsValid&&e.Components.Chest){
+                auto chest=ctx()->Components.ReadChest(e.Components.Chest);
+                if(chest.Valid)r.data["chest_component"]=Json{{"opened",chest.IsOpened},{"label_visible",chest.IsLabelVisible}};
+                if(e.Components.Targetable){
+                    auto target=ctx()->Components.ReadTargetable(e.Components.Targetable);
+                    if(target.Valid)r.data["targetable_component"]=Json{{"targetable",target.IsTargetable},{"highlightable",target.IsHighlightable},{"hidden",target.HiddenFromPlayer}};
+                }
+            }
+            finish(std::move(r));
+        }
+        ctx()->Terrain.EnumerateTgtLocations([&](const PluginSDK::TgtLocation& t){
+            ExplorerRow r;r.source=1;r.path=t.Path;r.name=t.Path.substr(t.Path.find_last_of("/\\")+1);
+            // Tile-centre estimate; SDK raw X/Y fields are preserved separately.
+            r.x=float(t.TileX)*23.f+11.5f;r.y=float(t.TileY)*23.f+11.5f;
+            auto key="tgt:"+t.Path+":"+std::to_string(t.TileX)+":"+std::to_string(t.TileY);
+            r.key=key+":"+std::to_string(occurrences[key]++);
+            r.data=Json{{"tile_x",t.TileX},{"tile_y",t.TileY},{"raw_x",t.X},{"raw_y",t.Y},{"approximate_position",true}};
+            finish(std::move(r));return true;
+        });
+        auto rooms=ctx()->Terrain.GetAreaRooms();
+        x.roomsSupported=rooms.Supported;x.roomsReady=rooms.Ready;
+        for(const auto& t:rooms.Rooms){
+            ExplorerRow r;r.source=2;r.path=t.Name;r.name=t.Name.substr(t.Name.find_last_of("/\\")+1);
+            r.x=t.GridX;r.y=t.GridY;r.key="room:"+std::to_string(t.GraphIndex)+":"+std::to_string(t.RoomIndex);
+            r.data=Json{{"graph_index",t.GraphIndex},{"room_index",t.RoomIndex},{"min_tile_x",t.MinTileX},
+                {"min_tile_y",t.MinTileY},{"max_tile_x",t.MaxTileX},{"max_tile_y",t.MaxTileY},{"approximate_position",true}};
+            finish(std::move(r));
+        }
+        if(current!=game.GetAreaChangeCounter()||!game.IsInGame()){
             x.rows.clear();x.filtered.clear();return;
         }
-        x.rows.clear();
-        x.rows.reserve(snap.Entities.size());
-        for(const auto& e:snap.Entities){
-            if(!e.IsValid||e.Id==snap.Player.Id)continue;
-            float d=std::hypot(e.GridPositionX-snap.Player.GridPositionX,
-                               e.GridPositionY-snap.Player.GridPositionY);
-            if(!std::isfinite(d))continue;
-            auto path=utf(e.Path);
-            auto display=utf(e.PlayerName);
-            if(display.empty())display=path.substr(path.find_last_of("/\\")+1);
-            if(display.empty())display=typeText(int(e.EntityType));
-            auto sub=subText(e.EntitySubtype);
-            auto index=lower(display+" "+path+" "+sub+" "+typeText(int(e.EntityType))+" "+category(e));
-            x.rows.push_back({e.Id,int(e.EntityType),d,std::move(display),std::move(sub),std::move(path),std::move(index)});
-        }
         std::sort(x.rows.begin(),x.rows.end(),[](const ExplorerRow& a,const ExplorerRow& b){
-            return a.distance==b.distance?a.id<b.id:a.distance<b.distance;
+            if(a.position!=b.position)return a.position;
+            return a.distance==b.distance?a.key<b.key:a.distance<b.distance;
         });
-        filterExplorer();
-        x.due=GetTickCount64()+1000;
+        x.ready=true;filterExplorer();
     }
-    void addExplorerTarget(const ExplorerRow& r){
-        if(r.path.empty()||r.path.size()>=sizeof(pattern)){
-            explorer.message="Cannot use an empty or oversized metadata path.";return;
+    Json captureExplorer(){
+        Json records=Json::object();
+        for(const auto& r:explorer.rows)records[r.key]=r.data;
+        return Json{{"schema",1},{"area",explorer.areaName},{"area_counter",explorer.area},
+            {"wide_scan_requested",opts.wideScan},{"wide_scan_supported",ctx()->Overlay.HasEntityScanFlags()},
+            {"rooms_supported",explorer.roomsSupported},{"rooms_ready",explorer.roomsReady},{"records",std::move(records)}};
+    }
+    static Json compareExplorer(const Json& before,const Json& after){
+        Json added=Json::object(),removed=Json::object(),changed=Json::object();
+        const auto& a=before.at("records");const auto& b=after.at("records");
+        for(auto it=b.begin();it!=b.end();++it){
+            if(!a.contains(it.key()))added[it.key()]=it.value();
+            else if(a.at(it.key())!=it.value())changed[it.key()]=Json{{"before",a.at(it.key())},{"after",it.value()}};
+        }
+        for(auto it=a.begin();it!=a.end();++it)if(!b.contains(it.key()))removed[it.key()]=it.value();
+        return Json{{"added",std::move(added)},{"removed",std::move(removed)},{"changed",std::move(changed)}};
+    }
+    void exportExplorer(){
+        auto& x=explorer;
+        try{
+            auto dir=home/"diagnostics";fs::create_directories(dir);
+            SYSTEMTIME now{};GetLocalTime(&now);
+            char filename[100]{};
+            snprintf(filename,sizeof filename,"data-%04u%02u%02u-%02u%02u%02u-%03u.json",
+                unsigned(now.wYear),unsigned(now.wMonth),unsigned(now.wDay),unsigned(now.wHour),
+                unsigned(now.wMinute),unsigned(now.wSecond),unsigned(now.wMilliseconds));
+            auto path=dir/filename;
+            Json doc={{"baseline",x.baseline},{"current",x.latest},{"diff",x.delta}};
+            std::ofstream out(path);out<<doc.dump(2,' ',false,Json::error_handler_t::replace);out.close();
+            if(!out)throw 1;
+            x.message="Export: "+utf(path.wstring());
+        }catch(...){x.message="JSON export failed.";}
+    }
+    void addExplorerTarget(const ExplorerRow& r,int source){
+        auto& path=source==3?r.tgt:r.path;
+        if(path.empty()||path.size()>=sizeof(pattern)){
+            explorer.message="Cannot use an empty or oversized resource path.";return;
         }
         for(const auto& s:opts.items)
-            if(!s.byName&&s.exact&&lower(s.match)==lower(r.path)){
+            if(s.source==source&&!s.byName&&s.exact&&lower(s.match)==lower(path)){
                 explorer.message="Already in Custom: "+s.name;return;
             }
-        Style s;s.name=r.name.size()<sizeof(title)?r.name:"Target "+std::to_string(r.id);
-        s.match=r.path;s.group="Custom Icons";s.exact=true;s.overview=true;
+        Style s;s.name=r.name.size()<sizeof(title)&&!r.name.empty()?r.name:"Target "+std::to_string(r.id);
+        s.match=path;s.group="Custom Icons";s.exact=true;s.overview=true;s.source=source;
         s.x=1;s.y=58;s.sourceType=r.type;
         opts.items.push_back(s);dirty=true;nextScan=0;
         explorer.message="Added to Icon Management > Custom: "+s.name;
     }
+    void explorerDiagnostics(){
+        auto& x=explorer;
+        ImGui::TextWrapped("Capture a baseline before approaching a target, then compare before/after opening it. All data sources are captured, irrespective of display filters.");
+        ImGui::Text("Area rooms: %s",!x.roomsSupported?"Unsupported":x.roomsReady?"Ready":"Not ready");
+        ImGui::Text("Wide scan: %s",opts.wideScan?(ctx()->Overlay.HasEntityScanFlags()?"Requested":"Legacy only"):"Off");
+        int counts[3]{},invalid=0,sleeping=0,unknown=0;
+        for(const auto& r:x.rows){++counts[r.source];if(r.source==0){invalid+=!r.valid;sleeping+=r.sleeping;unknown+=r.type==int(T::Unidentified);}}
+        ImGui::Text("Entities: %d | Invalid: %d | Sleeping: %d | Unidentified: %d",counts[0],invalid,sleeping,unknown);
+        ImGui::Text("TGT locations: %d | Area rooms: %d",counts[1],counts[2]);
+        if(ImGui::Button("Capture baseline")){
+            refreshExplorer(true);
+            if(x.ready){x.baseline=captureExplorer();x.latest=x.baseline;x.delta=nullptr;x.message="Baseline captured.";}
+            else x.message="No current area data.";
+        }
+        ImGui::SameLine();
+        if(ImGui::Button("Capture / compare")){
+            refreshExplorer(true);
+            if(x.ready){x.latest=captureExplorer();x.delta=x.baseline.is_null()?Json(nullptr):compareExplorer(x.baseline,x.latest);x.message="Current snapshot captured.";}
+            else x.message="No current area data.";
+        }
+        ImGui::SameLine();ImGui::BeginDisabled(x.latest.is_null());
+        if(ImGui::Button("Export JSON"))exportExplorer();
+        ImGui::EndDisabled();
+        if(!x.delta.is_null()){
+            ImGui::Text("Added: %d | Removed: %d | Changed: %d",
+                int(x.delta["added"].size()),int(x.delta["removed"].size()),int(x.delta["changed"].size()));
+            for(const auto* name:{"added","removed","changed"}){
+                if(ImGui::TreeNode(name)){
+                    const auto& list=x.delta[name];int shown=0;
+                    for(auto it=list.begin();it!=list.end()&&shown<200;++it,++shown){
+                        ImGui::PushID(it.key().c_str());
+                        if(ImGui::TreeNode("##record","%s",it.key().c_str())){
+                            auto details=it.value().dump(2,' ',false,Json::error_handler_t::replace);
+                            ImGui::TextUnformatted(details.c_str());ImGui::TreePop();
+                        }
+                        ImGui::PopID();
+                    }
+                    if(list.size()>200)ImGui::TextDisabled("Full list in JSON export.");
+                    ImGui::TreePop();
+                }
+            }
+        }
+    }
     void entityExplorer(){
         auto& x=explorer;
+        if(ImGui::Checkbox("Request wider / sleeping entity scan",&opts.wideScan)){
+            applyWideScan();dirty=true;x.due=0;
+        }
+        ImGui::TextDisabled("Wider scan may increase CPU use. Wait for the next host update after toggling.");
         ImGui::Checkbox("Pause",&x.freeze);ImGui::SameLine();
         bool force=ImGui::Button("Refresh");
         ImGui::SameLine();ImGui::TextUnformatted(x.freeze?"Paused":"Live (1 s)");
         refreshExplorer(force);
-        ImGui::SetNextItemWidth(-1);
-        bool changed=ImGui::InputTextWithHint("##find","Search name, metadata, type or subtype",x.search,sizeof x.search);
-        ImGui::SetNextItemWidth(200);
-        if(ImGui::BeginCombo("Type",x.type<0?"All":typeText(x.type))){
-            for(int i=-1;i<=int(T::AzmeriWisp);++i){
-                if(ImGui::Selectable(i<0?"All":typeText(i),i==x.type)){x.type=i;changed=true;}
-            }ImGui::EndCombo();
+        if(!x.ready)ImGui::TextDisabled("Waiting for current area data.");
+        if(!ImGui::BeginTabBar("Data sources"))return;
+        const char* tabs[]={"Entities","TGT Locations","Area Rooms","Diagnostics"};
+        for(int source=0;source<4;++source){
+            if(!ImGui::BeginTabItem(tabs[source]))continue;
+            if(source==3){explorerDiagnostics();}
+            else{
+                if(x.source!=source){x.source=source;filterExplorer();}
+                bool changed=ImGui::InputTextWithHint("##find","Search name, resource path, type or component",x.search,sizeof x.search);
+                if(source==0){
+                    changed|=ImGui::Checkbox("Invalid",&x.includeInvalid);ImGui::SameLine();
+                    changed|=ImGui::Checkbox("Sleeping",&x.includeSleeping);ImGui::SameLine();
+                    changed|=ImGui::Checkbox("Unidentified",&x.includeUnknown);
+                    ImGui::SetNextItemWidth(200);
+                    if(ImGui::BeginCombo("Type",x.type<0?"All":typeText(x.type))){
+                        for(int i=-1;i<=int(T::AzmeriWisp);++i)
+                            if(ImGui::Selectable(i<0?"All":typeText(i),i==x.type)){x.type=i;changed=true;}
+                        ImGui::EndCombo();
+                    }
+                }else if(source==1)ImGui::TextWrapped("Tile-centre distances are estimates. Raw SDK coordinates are in the export.");
+                else ImGui::TextWrapped(!x.roomsSupported?"Room API not supported.":!x.roomsReady?"Room data not ready.":"Room-centre distances are estimates.");
+                if(ImGui::Button(x.reverse?"Distance: farthest first":"Distance: nearest first")){x.reverse=!x.reverse;changed=true;}
+                if(changed)filterExplorer();
+                ImGui::SameLine();ImGui::Text("%d",int(x.filtered.size()));
+                constexpr auto flags=ImGuiTableFlags_RowBg|ImGuiTableFlags_ScrollY|ImGuiTableFlags_ScrollX|
+                    ImGuiTableFlags_Resizable|ImGuiTableFlags_SizingFixedFit;
+                if(ImGui::BeginTable("Live data",source==0?8:4,flags,{0,ImGui::GetTextLineHeightWithSpacing()*18})){
+                    ImGui::TableSetupColumn("Distance",0,86);ImGui::TableSetupColumn("Actions",0,210);
+                    ImGui::TableSetupColumn("Name",0,200);ImGui::TableSetupColumn("Resource path",0,600);
+                    if(source==0){ImGui::TableSetupColumn("Type / subtype",0,200);ImGui::TableSetupColumn("Flags",0,210);
+                        ImGui::TableSetupColumn("Entity TGT path",0,400);ImGui::TableSetupColumn("Components",0,360);}
+                    ImGui::TableSetupScrollFreeze(2,1);ImGui::TableHeadersRow();
+                    ImGuiListClipper clip;clip.Begin(int(x.filtered.size()));
+                    while(clip.Step())for(int n=clip.DisplayStart;n<clip.DisplayEnd;++n){
+                        const auto& r=x.rows[x.filtered[n]];
+                        ImGui::PushID(r.key.c_str());ImGui::TableNextRow();ImGui::TableNextColumn();
+                        if(r.position)ImGui::Text("%.1f",r.distance);else ImGui::TextUnformatted("-");
+                        ImGui::TableNextColumn();ImGui::BeginDisabled(r.path.empty());
+                        if(ImGui::Button("Copy")){ImGui::SetClipboardText(r.path.c_str());x.message="Path copied";}
+                        ImGui::SameLine();if(ImGui::Button("+ Add"))addExplorerTarget(r,source);
+                        ImGui::EndDisabled();
+                        if(source==0&&!r.tgt.empty()){ImGui::SameLine();if(ImGui::Button("+ TGT"))addExplorerTarget(r,3);}
+                        auto cell=[](const std::string& value){ImGui::TableNextColumn();ImGui::AlignTextToFramePadding();
+                            ImGui::TextUnformatted(value.c_str());if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",value.c_str());};
+                        cell(r.name);cell(r.path);
+                        if(source==0){cell(std::string(typeText(r.type))+" / "+r.subtype);
+                            cell(std::string(r.valid?"Valid":"Invalid")+(r.sleeping?" | Sleeping":"")+(r.opened?" | Opened":""));
+                            cell(r.tgt);cell(r.components);}
+                        ImGui::PopID();
+                    }
+                    ImGui::EndTable();
+                }
+            }
+            ImGui::EndTabItem();
         }
-        ImGui::SameLine();
-        if(ImGui::Button(x.reverse?"Distance: farthest first":"Distance: nearest first")){
-            x.reverse=!x.reverse;changed=true;
-        }
-        if(changed)filterExplorer();
-        ImGui::SameLine();ImGui::Text("%d / %d",int(x.filtered.size()),int(x.rows.size()));
+        ImGui::EndTabBar();
         if(!x.message.empty())ImGui::TextWrapped("%s",x.message.c_str());
-        ImGui::TextDisabled("Distance in grid units. + Add matches every object with the same metadata path.");
-        constexpr auto flags=ImGuiTableFlags_RowBg|ImGuiTableFlags_ScrollY|ImGuiTableFlags_ScrollX|
-            ImGuiTableFlags_Resizable|ImGuiTableFlags_SizingFixedFit;
-        if(!ImGui::BeginTable("Live entities",6,flags,{0,ImGui::GetTextLineHeightWithSpacing()*18}))return;
-        ImGui::TableSetupColumn("Distance",0,86);
-        ImGui::TableSetupColumn("Actions",0,150);
-        ImGui::TableSetupColumn("Name",0,200);
-        ImGui::TableSetupColumn("Type",0,162);
-        ImGui::TableSetupColumn("Subtype",0,172);
-        ImGui::TableSetupColumn("Metadata path",0,600);
-        ImGui::TableSetupScrollFreeze(2,1);ImGui::TableHeadersRow();
-        ImGuiListClipper clip;clip.Begin(int(x.filtered.size()));
-        while(clip.Step())for(int n=clip.DisplayStart;n<clip.DisplayEnd;++n){
-            const auto& r=x.rows[x.filtered[n]];
-            ImGui::PushID(int(r.id));ImGui::TableNextRow();ImGui::TableNextColumn();
-            ImGui::AlignTextToFramePadding();ImGui::Text("%.1f",r.distance);
-            ImGui::TableNextColumn();
-            ImGui::BeginDisabled(r.path.empty());
-            if(ImGui::Button("Copy")){ImGui::SetClipboardText(r.path.c_str());x.message="Path copied";}
-            ImGui::SameLine();ImGui::BeginDisabled(r.path.size()>=sizeof(pattern));
-            if(ImGui::Button("+ Add"))addExplorerTarget(r);
-            ImGui::EndDisabled();ImGui::EndDisabled();
-            auto textCell=[](const char* value){
-                ImGui::TableNextColumn();ImGui::AlignTextToFramePadding();ImGui::TextUnformatted(value);
-                if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",value);
-            };
-            textCell(r.name.c_str());textCell(typeText(r.type));textCell(r.subtype.c_str());
-            textCell(r.path.empty()?"(no metadata)":r.path.c_str());
-            ImGui::PopID();
-        }
-        ImGui::EndTable();
     }

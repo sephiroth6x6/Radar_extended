@@ -6,40 +6,67 @@
     bool paused=false;
     void scan(const E& p){
         marks.clear();routes.clear();
+        auto match=[](const Style& s,const std::string& value){
+            if(s.match.empty())return false;
+            const auto term=lower(s.match);
+            return s.exact?value==term:value.find(term)!=std::string::npos;
+        };
+        auto mark=[&](size_t index,float x,float y,float z){
+            if(index>=opts.items.size()||marks.size()>=size_t(opts.limit)||
+               !std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z))return;
+            auto& style=opts.items[index];
+            if(style.visible||style.path)marks.push_back({x,y,z,index});
+        };
         auto add=[&](const E& e){
             if(!e.IsValid||marks.size()>=size_t(opts.limit))return;
             if(e.EntityType==T::Monster&&e.CurrentHP<=0)return;
             bool self=e.Id==p.Id;
             if(!self&&e.EntityType==T::Chest&&e.IsChestOpened&&!opts.opened)return;
+            if(!self&&((e.EntityType==T::Monster&&!m_s.DrawMonsters)||(e.EntityType==T::NPC&&!m_s.DrawNpcs)||
+                (e.EntityType==T::Chest&&!m_s.DrawChests)||(e.EntityType==T::AreaTransition&&!m_s.DrawTransitions)))return;
             auto cat=self?std::string("Self"):category(e);
-            auto meta=lower(utf(e.Path));auto name=lower(utf(e.PlayerName));
+            auto meta=lower(utf(e.Path));auto name=lower(utf(e.PlayerName));auto tgt=lower(e.TgtPath);
             if(name.empty())name=meta.substr(meta.find_last_of('/')+1);
             size_t index=opts.items.size();
             for(size_t i=0;i<opts.items.size();i++){
                 auto& s=opts.items[i];
                 if(s.match.empty()){if(s.originalName==cat)index=i;continue;}
-                if(self)continue;
-                auto& value=s.byName?name:meta;auto term=lower(s.match);
-                if(s.exact?value==term:value.find(term)!=std::string::npos){index=i;break;}
+                if(self||s.source==1||s.source==2)continue;
+                const auto& value=s.source==3?tgt:s.byName?name:meta;
+                if(match(s,value)){index=i;break;}
             }
-            if(index==opts.items.size())return;
-            auto& style=opts.items[index];
-            if(style.visible||style.path)marks.push_back({e.GridPositionX,e.GridPositionY,e.TerrainHeight,index});
+            mark(index,e.GridPositionX,e.GridPositionY,e.TerrainHeight);
         };
+        auto snap=ctx()->Game.GetSnapshot();paused=snap.IsPaused;
         add(p);
-        for(T type:{T::Monster,T::NPC,T::Chest,T::AreaTransition,T::Player,T::Shrine,T::OtherImportant,T::DeliriumBomb,T::DeliriumSpawner,T::ExpeditionMarker,T::ExpeditionRemnant}){
-            if((type==T::Monster&&!m_s.DrawMonsters)||(type==T::NPC&&!m_s.DrawNpcs)||(type==T::Chest&&!m_s.DrawChests)||(type==T::AreaTransition&&!m_s.DrawTransitions))continue;
-            auto part=ctx()->Game.GetSnapshot(type);
-            paused=part.IsPaused;
-            for(auto& e:part.Entities)if(e.Id!=p.Id)add(e);
-        }
-        // Only request additional, potentially expensive SDK types if a rule needs them.
-        for(T type:{T::Unidentified,T::Renderable,T::Item,T::AzmeriWisp}){
-            if(!std::any_of(opts.items.begin(),opts.items.end(),[type](const Style& s){
-                return !s.match.empty()&&s.sourceType==int(type)&&(s.visible||s.path);
-            }))continue;
-            auto part=ctx()->Game.GetSnapshot(type);
-            for(auto& e:part.Entities)if(e.Id!=p.Id)add(e);
+        // Keep the established type priority when Max entities is reached.
+        for(T type:{T::Monster,T::NPC,T::Chest,T::AreaTransition,T::Player,T::Shrine,T::OtherImportant,
+                    T::DeliriumBomb,T::DeliriumSpawner,T::ExpeditionMarker,T::ExpeditionRemnant,
+                    T::Unidentified,T::Renderable,T::Item,T::AzmeriWisp})
+            for(const auto& e:snap.Entities)if(e.Id!=p.Id&&e.EntityType==type)add(e);
+        // Static terrain/room rules are independent from live entity state.
+        auto neededSource=[&](int source){
+            return std::any_of(opts.items.begin(),opts.items.end(),[source](const Style& s){
+                return s.source==source&&!s.match.empty()&&(s.visible||s.path);
+            });
+        };
+        auto addStatic=[&](int source,const std::string& path,float x,float y){
+            if(!std::isfinite(x)||!std::isfinite(y)||x<0||y<0||x>1000000||y>1000000)return;
+            auto value=lower(path);
+            for(size_t i=0;i<opts.items.size();++i){
+                auto& s=opts.items[i];
+                if(s.source==source&&(s.visible||s.path)&&match(s,value)){
+                    mark(i,x,y,ctx()->Terrain.GetTerrainHeight(int(x),int(y)));break;
+                }
+            }
+        };
+        if(neededSource(1))ctx()->Terrain.EnumerateTgtLocations([&](const PluginSDK::TgtLocation& t){
+            addStatic(1,t.Path,float(t.TileX)*23.f+11.5f,float(t.TileY)*23.f+11.5f);
+            return marks.size()<size_t(opts.limit);
+        });
+        if(neededSource(2)){
+            auto rooms=ctx()->Terrain.GetAreaRooms();
+            if(rooms.Ready)for(const auto& t:rooms.Rooms)addStatic(2,t.Name,t.GridX,t.GridY);
         }
         bool needed=false;
         for(auto& m:marks)needed|=opts.items[m.style].path;
