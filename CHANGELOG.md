@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.3](releases/v0.1.3.md) · 2026-12-20
+
+Hotfix: interne DLL-Version an GitHub-Release angeglichen; automatischer Test des exportierten SDK-Info-Blocks vor Veröffentlichung.
+
 ## [0.1.2](releases/v0.1.2.md) · 2026-12-20
 
 Data Explorer: erweiterter SDK-Scan, TGT- und Room-Daten, Entity-Komponenten, Snapshot-Vergleich, JSON-Export und neue Zielquellen. Diagnostische Testversion.

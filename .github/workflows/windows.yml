@@ -2,7 +2,9 @@ name: Radar extended
 on:
   workflow_dispatch:
   push:
-    paths: ['releases/v*.md','src/**','build.ps1','.github/workflows/windows.yml']
+    paths: ['releases/v*.md','src/**','tools/verify_plugin.py','build.ps1','.github/workflows/windows.yml']
+env:
+  PLUGIN_VERSION: '0.1.3'
 permissions:
   contents: read
 jobs:
@@ -21,14 +23,20 @@ jobs:
           ref: v3.11.3
           path: json
       - uses: microsoft/setup-msbuild@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
       - run: ./build.ps1
+      - name: Verify exported DLL version
+        run: python tools/verify_plugin.py verify/Plugins/Radar_extended/Radar_extended.dll $env:PLUGIN_VERSION
       - uses: actions/upload-artifact@v4
         with:
           name: Radar_extended
           path: Radar_extended.zip
           if-no-files-found: error
   release:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release v0.1.2'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release v'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -44,9 +52,9 @@ jobs:
           set -eu
           unzip -t Radar_extended.zip
           unzip -Z1 Radar_extended.zip | grep -Fx 'Plugins/Radar_extended/Radar_extended.dll'
-          if gh release view v0.1.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view v"$PLUGIN_VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite."
             exit 0
           fi
-          gh release create v0.1.2 Radar_extended.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Radar extended 0.1.2" --notes-file releases/v0.1.2.md
-          gh release view v0.1.2 --json url,assets
+          gh release create v"$PLUGIN_VERSION" Radar_extended.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Radar extended $PLUGIN_VERSION" --notes-file "releases/v$PLUGIN_VERSION.md"
+          gh release view v"$PLUGIN_VERSION" --json url,assets

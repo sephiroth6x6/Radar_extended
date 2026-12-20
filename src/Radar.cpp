@@ -313,6 +313,6 @@ extern "C" PLUGIN_API void DestroyPlugin(PluginSDK::Plugin* p) {
 POEFIXER_PLUGIN_INFO(
     "Radar_extended",
     "Radar extended",
-    "0.1.1",
+    "0.1.3",
     "sephiroth6x6 / POEFixer",
     "Draws nearby monsters, NPCs, chests, area transitions and the walkable map on the in-game large map.")

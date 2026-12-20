@@ -2,9 +2,9 @@
 
 Based on [POEFixer/Radar](https://github.com/POEFixer/Radar/tree/34f735f71e7864c2d4892dfe3e5a93492242e456), SDK v6, POE2Fixer 364+ (365+ recommended for wider scan). The build overlays the files in src and Radar.vcxproj on that revision. The original atlas and preset positions come from the supplied legacy plugin.
 
-## Version 0.1.2 (diagnostic test build)
+## Version 0.1.3 (diagnostic test build + version hotfix)
 
-[Änderungen und Bedienung auf Deutsch](releases/v0.1.2.md) · [Release history](CHANGELOG.md)
+[Änderungen und Bedienung auf Deutsch](releases/v0.1.3.md) · [Data Explorer test instructions](releases/v0.1.2.md) · [Release history](CHANGELOG.md)
 
 - **Objects → Data Explorer**: entities (including optional wider sleeping scan), terrain TGT locations, generated area rooms, and JSON snapshot comparison. Optional wider scan needs host 365+ for full support. TGT and room markers are approximate static targets, not confirmed chests.
 - **Icon Management → Custom → Categories & Entities** lets you drag entries to a category and rename them without changing detection. Previous settings are read with defaults for the additional fields.
@@ -26,4 +26,4 @@ Large map only. No movement automation. Name matching uses player name or the me
 
 ## Build
 
-See .github/workflows/windows.yml for dependencies and build.ps1 for packaging. Push builds produce an Actions artifact. Adding a versioned release note on main or running the workflow manually publishes Radar_extended.zip after validation. A successful build verifies compilation and package structure only.
+See .github/workflows/windows.yml for dependencies and build.ps1 for packaging. Push builds produce an Actions artifact. Adding a versioned release note on main or running the workflow manually publishes Radar_extended.zip after validation. The Windows release workflow also loads the packaged DLL and verifies its PluginSDK_GetInfo version against the release version. A successful build does not verify in-game behavior.
