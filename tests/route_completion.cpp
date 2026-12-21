@@ -53,5 +53,23 @@ int main(){
     state.complete(637,"chest");assert(state.isComplete(637,"chest"));
     state.reset(3);assert(!state.roomOpened(1150,713,1219,782));
     assert(!state.isComplete(637,"chest"));
+    // Same generated instance after hideout, even with a different load counter.
+    auto map=RadarCompletion::InstanceKey(100,"MapTrail","instance_A",{"room2","room1"});
+    auto same=RadarCompletion::InstanceKey(100,"MapTrail","instance_A",{"room1","room2"});
+    auto fresh=RadarCompletion::InstanceKey(100,"MapTrail","instance_B",{"room1","room2"});
+    auto newLayout=RadarCompletion::InstanceKey(100,"MapTrail","instance_A",{"room1","room3"});
+    assert(map==same&&map!=fresh&&map!=newLayout);
+    RadarCompletion::InstanceCache cache;
+    cache.activate(10,map);cache.observeSupply(637,1190.5f,754.5f,true);
+    cache.activate(11);assert(!cache.roomOpened(1150,713,1219,782));
+    cache.activate(12);cache.observeSupply(999,1190.5f,754.5f,false);
+    cache.activate(12,same);assert(cache.roomOpened(1150,713,1219,782));
+    cache.observeSupply(1000,1180.f,750.f,false);
+    assert(!cache.roomOpened(1150,713,1219,782));
+    cache.observeSupply(1000,1180.f,750.f,true);
+    cache.activate(13,fresh);assert(!cache.roomOpened(1150,713,1219,782));
+    cache.activate(14,newLayout);assert(!cache.roomOpened(1150,713,1219,782));
+    cache.activate(15,map);assert(cache.roomOpened(1150,713,1219,782));
+    cache.clear();assert(!cache.roomOpened(1150,713,1219,782));
     std::cout<<"route/completion tests passed\n";
 }

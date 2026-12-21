@@ -4,7 +4,7 @@ on:
   push:
     paths: ['releases/v*.md','src/**','tests/**','tools/verify_plugin.py','build.ps1','.github/workflows/windows.yml']
 env:
-  PLUGIN_VERSION: '0.1.4'
+  PLUGIN_VERSION: '0.1.5'
 permissions:
   contents: read
 jobs:

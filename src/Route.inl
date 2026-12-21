@@ -4,10 +4,24 @@
     std::vector<std::pair<size_t,std::vector<ImVec2>>> routes;
     uint64_t area=0,nextScan=0;
     bool paused=false;
-    RadarCompletion::AreaState completion;
+    RadarCompletion::InstanceCache completion;
     uint64_t nextCompletion=0;
+    void bindCompletion(const PluginSDK::Snapshot& snap,uint64_t current){
+        completion.activate(current);
+        if(!completion.active.empty()||snap.IsTown||snap.IsHideout)return;
+        auto rooms=ctx()->Terrain.GetAreaRooms();
+        if(!rooms.Ready||rooms.Rooms.empty()||ctx()->Game.GetAreaChangeCounter()!=current)return;
+        std::vector<std::string> layout;
+        layout.reserve(rooms.Rooms.size());
+        for(const auto& room:rooms.Rooms){
+            layout.push_back(room.Name+"|"+std::to_string(room.MinTileX)+"|"+std::to_string(room.MinTileY)+"|"+
+                std::to_string(room.MaxTileX)+"|"+std::to_string(room.MaxTileY));
+        }
+        completion.activate(current,RadarCompletion::InstanceKey(
+            snap.ProcessId,snap.CurrentAreaName,snap.CurrentAreaHash,std::move(layout)));
+    }
     void observeCompletion(const std::vector<E>& entities,uint64_t current){
-        if(completion.area!=current)completion.reset(current);
+        completion.activate(current);
         // Observe completion independently of visible styles and the entity limit.
         for(const auto& e:entities){
             if(!e.IsValid)continue;
@@ -29,13 +43,14 @@
         auto chests=ctx()->Game.GetSnapshot(T::Chest);
         auto shrines=ctx()->Game.GetSnapshot(T::Shrine);
         if(ctx()->Game.GetAreaChangeCounter()!=current)return;
+        bindCompletion(chests,current);
         observeCompletion(chests.Entities,current);
         observeCompletion(shrines.Entities,current);
         nextCompletion=GetTickCount64()+500;
         nextScan=0;
     }
     void scan(const E& p,uint64_t current){
-        if(completion.area!=current)completion.reset(current);
+        completion.activate(current);
         marks.clear();routes.clear();
         auto match=[](const Style& s,const std::string& value){
             if(s.match.empty())return false;
@@ -72,6 +87,7 @@
         };
         auto snap=ctx()->Game.GetSnapshot();paused=snap.IsPaused;
         if(ctx()->Game.GetAreaChangeCounter()!=current)return;
+        bindCompletion(snap,current);
         observeCompletion(snap.Entities,current);
         nextCompletion=GetTickCount64()+500;
         add(p);

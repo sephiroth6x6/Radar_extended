@@ -14,7 +14,7 @@
         bool freeze=false,reverse=false,includeInvalid=true,includeSleeping=true,includeUnknown=true;
         int source=0,type=-1;
         char search[256]{};
-        std::string message,areaName;
+        std::string message,areaName,areaHash;
         Json baseline=nullptr,latest=nullptr,delta=nullptr;
     } explorer;
     static const char* typeText(int type){
@@ -62,9 +62,23 @@
 #undef RADAR_COMPONENT
         return s;
     }
-    void applyWideScan(){
-        ctx()->Overlay.SetIncludeSleepingEntities(opts.wideScan);
-        ctx()->Overlay.SetEntityScanFlags(opts.wideScan?PluginSDK::EntityScan::IncludeSleeping:0);
+    bool wideScanEffective=false;
+    bool autoWideScan() const {
+        if(!opts.overlay||!opts.hideCompleted||opts.opened)return false;
+        return std::any_of(opts.items.begin(),opts.items.end(),[](const Style& s){
+            if(s.source!=2||s.match.empty()||(!s.visible&&!s.path))return false;
+            const auto term=lower(s.match);
+            if(term.find("suppl")!=std::string::npos)return true;
+            const std::string example="metadata/terrain/gallows/leagues/conquerors/encounters/act_1/act_1_genericsupplies/act1_supplies_01.arm";
+            return s.exact?term==example:example.find(term)!=std::string::npos;
+        });
+    }
+    void applyWideScan(bool force=false){
+        const bool requested=opts.wideScan||autoWideScan();
+        if(!force&&wideScanEffective==requested)return;
+        wideScanEffective=requested;
+        ctx()->Overlay.SetIncludeSleepingEntities(requested);
+        ctx()->Overlay.SetEntityScanFlags(requested?PluginSDK::EntityScan::IncludeSleeping:0);
     }
     void filterExplorer(){
         auto& x=explorer;
@@ -95,7 +109,7 @@
         if(current!=game.GetAreaChangeCounter()||!snap.Player.IsValid){
             x.rows.clear();x.filtered.clear();x.ready=false;return;
         }
-        x.ready=false;x.rows.clear();x.areaName=snap.CurrentAreaName;
+        x.ready=false;x.rows.clear();x.areaName=snap.CurrentAreaName;x.areaHash=snap.CurrentAreaHash;
         auto finish=[&](ExplorerRow r){
             r.position=std::isfinite(r.x)&&std::isfinite(r.y);
             r.distance=r.position?std::hypot(r.x-snap.Player.GridPositionX,r.y-snap.Player.GridPositionY):0.f;
@@ -178,8 +192,8 @@
     Json captureExplorer(){
         Json records=Json::object();
         for(const auto& r:explorer.rows)records[r.key]=r.data;
-        return Json{{"schema",1},{"area",explorer.areaName},{"area_counter",explorer.area},
-            {"wide_scan_requested",opts.wideScan},{"wide_scan_supported",ctx()->Overlay.HasEntityScanFlags()},
+        return Json{{"schema",1},{"area",explorer.areaName},{"area_counter",explorer.area},{"area_hash",explorer.areaHash},
+            {"wide_scan_requested",wideScanEffective},{"wide_scan_manual",opts.wideScan},{"wide_scan_auto",autoWideScan()},{"wide_scan_supported",ctx()->Overlay.HasEntityScanFlags()},
             {"rooms_supported",explorer.roomsSupported},{"rooms_ready",explorer.roomsReady},{"records",std::move(records)}};
     }
     static Json compareExplorer(const Json& before,const Json& after){
@@ -227,7 +241,7 @@
         auto& x=explorer;
         ImGui::TextWrapped("Capture a baseline before approaching a target, then compare before/after opening it. All data sources are captured, irrespective of display filters.");
         ImGui::Text("Area rooms: %s",!x.roomsSupported?"Unsupported":x.roomsReady?"Ready":"Not ready");
-        ImGui::Text("Wide scan: %s",opts.wideScan?(ctx()->Overlay.HasEntityScanFlags()?"Requested":"Legacy only"):"Off");
+        ImGui::Text("Wide scan: %s",wideScanEffective?(autoWideScan()?"Automatic (Supply Chests)":"Manual"):"Off");
         int counts[3]{},invalid=0,sleeping=0,unknown=0;
         for(const auto& r:x.rows){++counts[r.source];if(r.source==0){invalid+=!r.valid;sleeping+=r.sleeping;unknown+=r.type==int(T::Unidentified);}}
         ImGui::Text("Entities: %d | Invalid: %d | Sleeping: %d | Unidentified: %d",counts[0],invalid,sleeping,unknown);
@@ -272,6 +286,7 @@
             applyWideScan();dirty=true;x.due=0;
         }
         ImGui::TextDisabled("Wider scan may increase CPU use. Wait for the next host update after toggling.");
+        if(autoWideScan())ImGui::TextDisabled("Wide scan is also requested automatically for Supply Chest completion.");
         ImGui::Checkbox("Pause",&x.freeze);ImGui::SameLine();
         bool force=ImGui::Button("Refresh");
         ImGui::SameLine();ImGui::TextUnformatted(x.freeze?"Paused":"Live (1 s)");

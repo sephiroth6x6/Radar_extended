@@ -2,12 +2,12 @@
 
 Based on [POEFixer/Radar](https://github.com/POEFixer/Radar/tree/34f735f71e7864c2d4892dfe3e5a93492242e456), SDK v6, POE2Fixer 364+ (365+ recommended for wider scan). The build overlays the files in src and Radar.vcxproj on that revision. The original atlas and preset positions come from the supplied legacy plugin.
 
-## Version 0.1.4 (Supply Chests and pathing)
+## Version 0.1.5 (Supply Chest instance tracking)
 
-[Änderungen und Bedienung auf Deutsch](releases/v0.1.4.md) · [Data Explorer test instructions](releases/v0.1.2.md) · [Release history](CHANGELOG.md)
+[Änderungen und Bedienung auf Deutsch](releases/v0.1.5.md) · [Data Explorer test instructions](releases/v0.1.2.md) · [Release history](CHANGELOG.md)
 
 - **Objects → Data Explorer**: entities (including optional wider sleeping scan), terrain TGT locations, generated area rooms, and JSON snapshot comparison. Optional wider scan needs host 365+ for full support. TGT and room markers are approximate static targets, not confirmed chests.
-- **Supply Chest**: mapwide room marker, hidden after confirmed opening (position unchanged). Existing broad room rules are retained.
+- **Supply Chest**: mapwide room marker, hidden after confirmed opening (position unchanged); completion is cached by area hash and generated room layout across hideout visits. Wider entity scan is automatically requested for active Supply Chest completion tracking. Existing broad room rules are retained.
 - **Pathing**: routes to reachable nearby cells, including winding routes; no automatic movement.
 - **Icon Management → Custom → Categories & Entities** lets you drag entries to a category and rename them without changing detection. Previous settings are read with defaults for the additional fields.
 

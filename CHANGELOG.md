@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.5](releases/v0.1.5.md) · 2026-12-21
+
+Supply-Chest-Abschlüsse werden pro Karteninstanz im RAM zwischengespeichert, auch über Hideout-Rückkehr hinweg; automatische Scan-Anforderung bei aktiver Abschlussüberwachung.
+
 ## [0.1.4](releases/v0.1.4.md) · 2026-12-21
 
 Supply-Chest-Raumregel, bestätigte Abschlusszustände für Chests/Shrines und verbessertes Routing zu erreichbaren Zielfeldern. StateMachine-Daten im Diagnoseexport. 

@@ -42,7 +42,7 @@ public:
         if (ctx()->ImGuiContext) {
             ImGui::SetCurrentContext(static_cast<ImGuiContext*>(ctx()->ImGuiContext));
         }
-        std::lock_guard lock(guard);m_s.Load(DirectoryPath());load();clearDraft();explorer=Explorer{};nextScan=0;completion.reset(0);nextCompletion=0;applyWideScan();
+        std::lock_guard lock(guard);m_s.Load(DirectoryPath());load();clearDraft();explorer=Explorer{};nextScan=0;completion.clear();nextCompletion=0;applyWideScan(true);
 
         // No grid load here and no OnAreaChange: the event fires when the worker
         // sees the area change, before the new walkable grid may be parsed.
@@ -103,7 +103,7 @@ public:
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
-        if(dirty){nextScan=0;if(!ImGui::IsAnyItemActive()){save();m_s.Save(DirectoryPath());}}
+        if(dirty){applyWideScan();nextScan=0;if(!ImGui::IsAnyItemActive()){save();m_s.Save(DirectoryPath());}}
     }
 
     void DrawUI() override {
@@ -314,6 +314,6 @@ extern "C" PLUGIN_API void DestroyPlugin(PluginSDK::Plugin* p) {
 POEFIXER_PLUGIN_INFO(
     "Radar_extended",
     "Radar extended",
-    "0.1.4",
+    "0.1.5",
     "sephiroth6x6 / POEFixer",
     "Draws nearby monsters, NPCs, chests, area transitions and the walkable map on the in-game large map.")
