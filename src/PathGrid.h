@@ -26,8 +26,8 @@ inline std::vector<Result> Solve(const uint8_t* data,size_t bytes,int w,int h,
         if(!std::isfinite(x)||!std::isfinite(y)||x<0||y<0||x>=w||y>=h)return -1;
         const int ax=int(x),ay=int(y);
         float best=float(radius*radius)+1.f;int chosen=-1;
-        for(int j=std::max(0,ay-radius);j<=std::min(h-1,ay+radius);++j)
-            for(int i=std::max(0,ax-radius);i<=std::min(w-1,ax+radius);++i){
+        for(int j=(std::max)(0,ay-radius);j<=(std::min)(h-1,ay+radius);++j)
+            for(int i=(std::max)(0,ax-radius);i<=(std::min)(w-1,ax+radius);++i){
                 const int n=j*w+i;
                 const float d=(float(i)-x)*(float(i)-x)+(float(j)-y)*(float(j)-y);
                 if(d<best&&accept(n)){best=d;chosen=n;}

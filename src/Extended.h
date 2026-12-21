@@ -10,13 +10,13 @@
 #include <mutex>
 #include <array>
 #include "json.hpp"
-#include "PathGrid.h"
-#include "Completion.h"
 #pragma comment(lib,"windowscodecs.lib")
 #pragma comment(lib,"ole32.lib")
 #pragma comment(lib,"comdlg32.lib")
 #undef min
 #undef max
+#include "PathGrid.h"
+#include "Completion.h"
 using Microsoft::WRL::ComPtr;
 using Json=nlohmann::json;
 namespace fs=std::filesystem;
