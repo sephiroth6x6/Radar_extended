@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.4](releases/v0.1.4.md) · 2026-12-21
+
+Supply-Chest-Raumregel, bestätigte Abschlusszustände für Chests/Shrines und verbessertes Routing zu erreichbaren Zielfeldern. StateMachine-Daten im Diagnoseexport. 
+
 ## [0.1.3](releases/v0.1.3.md) · 2026-12-20
 
 Hotfix: interne DLL-Version an GitHub-Release angeglichen; automatischer Test des exportierten SDK-Info-Blocks vor Veröffentlichung.

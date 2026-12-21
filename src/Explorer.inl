@@ -129,6 +129,23 @@
                     if(target.Valid)r.data["targetable_component"]=Json{{"targetable",target.IsTargetable},{"highlightable",target.IsHighlightable},{"hidden",target.HiddenFromPlayer}};
                 }
             }
+            // Explicit captures include component state for future mechanic-specific diagnosis.
+            if(force&&e.IsValid&&e.Components.Shrine){
+                const auto shrine=ctx()->Components.ReadShrine(e.Components.Shrine);
+                if(shrine.Valid)r.data["shrine_component"]=Json{{"used",shrine.IsUsed}};
+            }
+            if(force&&e.IsValid&&e.EntityType!=T::Monster&&e.Components.StateMachine){
+                const auto state=ctx()->Components.ReadStateMachine(e.Components.StateMachine);
+                if(state.Valid){
+                    Json values=Json::object();
+                    for(int i=0;i<std::clamp(state.StatesCount,0,32);++i){
+                        uint64_t value=0;
+                        if(ctx()->Sekhema.GetStateMachineValue(e.Components.StateMachine,i,value))
+                            values[std::to_string(i)]=value;
+                    }
+                    r.data["state_machine"]=Json{{"count",state.StatesCount},{"values",std::move(values)}};
+                }
+            }
             finish(std::move(r));
         }
         ctx()->Terrain.EnumerateTgtLocations([&](const PluginSDK::TgtLocation& t){

@@ -4,7 +4,38 @@
     std::vector<std::pair<size_t,std::vector<ImVec2>>> routes;
     uint64_t area=0,nextScan=0;
     bool paused=false;
-    void scan(const E& p){
+    RadarCompletion::AreaState completion;
+    uint64_t nextCompletion=0;
+    void observeCompletion(const std::vector<E>& entities,uint64_t current){
+        if(completion.area!=current)completion.reset(current);
+        // Observe completion independently of visible styles and the entity limit.
+        for(const auto& e:entities){
+            if(!e.IsValid)continue;
+            if(e.EntityType==T::Chest){
+                auto path=lower(utf(e.Path));
+                if(e.IsChestOpened)completion.complete(e.Id,path);
+                if(RadarCompletion::SupplyChest(path))
+                    completion.observeSupply(e.Id,e.GridPositionX,e.GridPositionY,e.IsChestOpened);
+            }else if(e.EntityType==T::Shrine&&e.Components.Shrine){
+                const auto shrine=ctx()->Components.ReadShrine(e.Components.Shrine);
+                if(shrine.Valid&&shrine.IsUsed)completion.complete(e.Id,lower(utf(e.Path)));
+            }
+        }
+    }
+    void pollCompletion(){
+        const auto current=ctx()->Game.GetAreaChangeCounter();
+        const auto now=GetTickCount64();
+        if(completion.area==current&&now<nextCompletion)return;
+        auto chests=ctx()->Game.GetSnapshot(T::Chest);
+        auto shrines=ctx()->Game.GetSnapshot(T::Shrine);
+        if(ctx()->Game.GetAreaChangeCounter()!=current)return;
+        observeCompletion(chests.Entities,current);
+        observeCompletion(shrines.Entities,current);
+        nextCompletion=GetTickCount64()+500;
+        nextScan=0;
+    }
+    void scan(const E& p,uint64_t current){
+        if(completion.area!=current)completion.reset(current);
         marks.clear();routes.clear();
         auto match=[](const Style& s,const std::string& value){
             if(s.match.empty())return false;
@@ -21,11 +52,13 @@
             if(!e.IsValid||marks.size()>=size_t(opts.limit))return;
             if(e.EntityType==T::Monster&&e.CurrentHP<=0)return;
             bool self=e.Id==p.Id;
-            if(!self&&e.EntityType==T::Chest&&e.IsChestOpened&&!opts.opened)return;
+            const auto meta=lower(utf(e.Path));
+            if(!self&&e.EntityType==T::Chest&&!opts.opened&&(e.IsChestOpened||completion.isComplete(e.Id,meta)))return;
+            if(!self&&opts.hideCompleted&&e.EntityType==T::Shrine&&completion.isComplete(e.Id,meta))return;
             if(!self&&((e.EntityType==T::Monster&&!m_s.DrawMonsters)||(e.EntityType==T::NPC&&!m_s.DrawNpcs)||
                 (e.EntityType==T::Chest&&!m_s.DrawChests)||(e.EntityType==T::AreaTransition&&!m_s.DrawTransitions)))return;
             auto cat=self?std::string("Self"):category(e);
-            auto meta=lower(utf(e.Path));auto name=lower(utf(e.PlayerName));auto tgt=lower(e.TgtPath);
+            auto name=lower(utf(e.PlayerName));auto tgt=lower(e.TgtPath);
             if(name.empty())name=meta.substr(meta.find_last_of('/')+1);
             size_t index=opts.items.size();
             for(size_t i=0;i<opts.items.size();i++){
@@ -38,6 +71,9 @@
             mark(index,e.GridPositionX,e.GridPositionY,e.TerrainHeight);
         };
         auto snap=ctx()->Game.GetSnapshot();paused=snap.IsPaused;
+        if(ctx()->Game.GetAreaChangeCounter()!=current)return;
+        observeCompletion(snap.Entities,current);
+        nextCompletion=GetTickCount64()+500;
         add(p);
         // Keep the established type priority when Max entities is reached.
         for(T type:{T::Monster,T::NPC,T::Chest,T::AreaTransition,T::Player,T::Shrine,T::OtherImportant,
@@ -66,62 +102,50 @@
         });
         if(neededSource(2)){
             auto rooms=ctx()->Terrain.GetAreaRooms();
-            if(rooms.Ready)for(const auto& t:rooms.Rooms)addStatic(2,t.Name,t.GridX,t.GridY);
-        }
-        bool needed=false;
-        for(auto& m:marks)needed|=opts.items[m.style].path;
-        if(!needed)return;
-        auto grid=ctx()->Terrain.GetWalkableGrid();
-        int w=grid.Width(),h=grid.Height();
-        std::vector<int> parent,dist;
-        if(opts.walk){
-            if(!grid.Valid()||w<2||h<2||w%2||int64_t(w)*h>12000000)return;
-            auto cell=[&](float x,float y){
-                if(!(x>=0&&x<w&&y>=0&&y<h))return -1;
-                for(int r=0;r<=6;r++)for(int j=-r;j<=r;j++)for(int i=-r;i<=r;i++){
-                    int a=int(x)+i,b=int(y)+j;
-                    if(a<0||b<0||a>=w||b>=h)continue;
-                    int n=b*w+a;
-                    if((grid.Data()[n/2]>>((n%2)*4))&15)return n;
-                }return -1;
-            };
-            int start=cell(p.GridPositionX,p.GridPositionY);if(start<0)return;
-            std::set<int> remaining;
-            for(auto& m:marks)if(opts.items[m.style].path&&(m.cell=cell(m.x,m.y))>=0)remaining.insert(m.cell);
-            if(remaining.empty())return;
-            parent.assign(w*h,-1);dist.resize(w*h);
-            std::vector<int> queue{start};parent[start]=start;
-            for(size_t i=0;i<queue.size()&&i<900000&&!remaining.empty();++i){
-                int n=queue[i];remaining.erase(n);
-                for(int d:{-1,1,-w,w}){
-                    int k=n+d;
-                    if(k<0||k>=w*h||parent[k]!=-1||abs(n%w-k%w)>1)continue;
-                    if(!((grid.Data()[k/2]>>((k%2)*4))&15))continue;
-                    parent[k]=n;dist[k]=dist[n]+1;queue.push_back(k);
-                }
+            if(rooms.Ready)for(const auto& t:rooms.Rooms){
+                if(opts.hideCompleted&&!opts.opened&&RadarCompletion::SupplyRoom(lower(t.Name))&&
+                   completion.roomOpened(float(t.MinTileX)*23.f,float(t.MinTileY)*23.f,
+                                         float(t.MaxTileX)*23.f,float(t.MaxTileY)*23.f))continue;
+                addStatic(2,t.Name,t.GridX,t.GridY);
             }
+        }
+        std::vector<size_t> indices;
+        std::vector<RadarPath::Target> targets;
+        for(size_t i=0;i<marks.size();++i){
+            auto& m=marks[i];auto& s=opts.items[m.style];
+            if(!s.path)continue;
+            indices.push_back(i);targets.push_back({m.x,m.y,s.source==2?46:24});
+        }
+        if(indices.empty())return;
+        std::vector<RadarPath::Result> solved;
+        if(opts.walk){
+            auto grid=ctx()->Terrain.GetWalkableGrid();
+            if(!grid.Valid())return;
+            solved=RadarPath::Solve(grid.Data(),grid.SizeBytes(),grid.Width(),grid.Height(),
+                                    p.GridPositionX,p.GridPositionY,targets);
         }
         std::map<size_t,float> best;
-        for(auto& m:marks)if(opts.items[m.style].path){
-            if(opts.walk&&(m.cell<0||parent[m.cell]<0))continue;
-            m.distance=opts.walk?float(dist[m.cell]):std::hypot(m.x-p.GridPositionX,m.y-p.GridPositionY);
+        for(size_t i=0;i<indices.size();++i){
+            auto& m=marks[indices[i]];
+            if(opts.walk&&solved[i].cell<0)continue;
+            m.distance=opts.walk?float(solved[i].distance):std::hypot(m.x-p.GridPositionX,m.y-p.GridPositionY);
             if(!best.count(m.style)||best[m.style]>m.distance)best[m.style]=m.distance;
         }
-        for(auto& m:marks){
-            if(!best.count(m.style)||(opts.walk&&(m.cell<0||parent[m.cell]<0)))continue;
+        for(size_t i=0;i<indices.size();++i){
+            auto& m=marks[indices[i]];
+            if(!best.count(m.style)||(opts.walk&&solved[i].cell<0))continue;
             if(!opts.all){if(m.distance!=best[m.style])continue;best.erase(m.style);}
-            std::vector<ImVec2> points{{m.x,m.y}};
-            if(opts.walk)for(int n=m.cell;parent[n]!=n;n=parent[n]){
-                int k=parent[n];
-                if(n-k!=k-parent[k]||dist[n]%16==0)points.emplace_back(float(k%w),float(k/w));
-            }
+            std::vector<ImVec2> points;
+            if(opts.walk){
+                for(auto [x,y]:solved[i].points)points.emplace_back(float(x),float(y));
+            }else points.emplace_back(m.x,m.y);
             routes.emplace_back(m.style,std::move(points));
         }
     }
     void paint(ImDrawList* dl,const E& player){
         auto now=GetTickCount64(),current=ctx()->Game.GetAreaChangeCounter();
         if(area!=current||now>=nextScan){
-            scan(player);area=current;nextScan=GetTickCount64()+220;
+            scan(player,current);area=current;nextScan=GetTickCount64()+(opts.walk?500:220);
         }
         if(paused&&opts.pause)return;
         ImVec2 origin;

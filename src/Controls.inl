@@ -42,6 +42,20 @@
                 s.x=std::clamp(s.x,0,13);s.y=std::clamp(s.y,0,76);
                 if(s.file.find_first_of("/\\:")!=std::string::npos||s.file=="..")s.file.clear();
             }
+            if(!opts.supplyPresetAdded){
+                // Adopt existing room rules without changing their icon, category or path settings.
+                bool existing=std::any_of(opts.items.begin(),opts.items.end(),[](const Style& s){
+                    if(s.source!=2||s.exact||s.match.empty())return false;
+                    const auto key=lower(s.match);
+                    return std::string("metadata/terrain/gallows/leagues/conquerors/encounters/act_1/act_1_genericsupplies/act1_supplies_01.arm").find(key)!=std::string::npos&&
+                           std::string("metadata/terrain/gallows/leagues/conquerors/encounters/act_4/act_4_genericsupplies/act4_supplies_precursor_01.arm").find(key)!=std::string::npos;
+                });
+                if(!existing){
+                    Style s;s.name="Supply Chest";s.group="League Mechanics";s.match="GenericSupplies/";
+                    s.source=2;s.path=true;s.x=1;s.y=58;opts.items.push_back(s);
+                }
+                opts.supplyPresetAdded=true;dirty=true;
+            }
             initializeGroups();loaded=true;
         }catch(...){notice="Invalid Radar configuration. Check assets/icons.json and config/extended.json.";}
     }

@@ -10,6 +10,8 @@
 #include <mutex>
 #include <array>
 #include "json.hpp"
+#include "PathGrid.h"
+#include "Completion.h"
 #pragma comment(lib,"windowscodecs.lib")
 #pragma comment(lib,"ole32.lib")
 #pragma comment(lib,"comdlg32.lib")
@@ -31,11 +33,11 @@ struct Style {
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Style,group,name,match,file,x,y,size,width,visible,path,overview,exact,byName,color,sourceType,originalName,source)
 };
 struct Options {
-    bool all=false,walk=true,town=true,foreground=true,pause=true,overlay=true,opened=false,wideScan=false;
+    bool all=false,walk=true,town=true,foreground=true,pause=true,overlay=true,opened=false,wideScan=false,hideCompleted=true,supplyPresetAdded=false;
     int limit=512;
     std::vector<Style> items;
     std::map<std::string,std::string> groups;
-    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Options,all,walk,town,foreground,pause,overlay,opened,limit,items,groups,wideScan)
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Options,all,walk,town,foreground,pause,overlay,opened,limit,items,groups,wideScan,hideCompleted,supplyPresetAdded)
 };
 static std::string utf(const std::wstring& s){
     int len=WideCharToMultiByte(CP_UTF8,0,s.data(),int(s.size()),nullptr,0,nullptr,nullptr);

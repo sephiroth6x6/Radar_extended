@@ -2,13 +2,19 @@ name: Radar extended
 on:
   workflow_dispatch:
   push:
-    paths: ['releases/v*.md','src/**','tools/verify_plugin.py','build.ps1','.github/workflows/windows.yml']
+    paths: ['releases/v*.md','src/**','tests/**','tools/verify_plugin.py','build.ps1','.github/workflows/windows.yml']
 env:
-  PLUGIN_VERSION: '0.1.3'
+  PLUGIN_VERSION: '0.1.4'
 permissions:
   contents: read
 jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++20 -O2 -Wall -Wextra -pedantic tests/route_completion.cpp -o route_tests && ./route_tests
   build:
+    needs: unit-tests
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
