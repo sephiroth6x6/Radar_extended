@@ -7,56 +7,74 @@
     Style draft;
     int edit=-1,bulk=30;
     bool dirty=false,loaded=false;
+    SettingsFile extendedFile;
     void save(){
         if(!loaded)return;
         try{
-            fs::create_directories(home/"config");
-            auto temp=home/"config/extended.tmp";
-            std::ofstream out(temp);out<<Json(opts).dump(2);out.close();
-            if(!out||!MoveFileExW(temp.c_str(),(home/"config/extended.json").c_str(),MOVEFILE_REPLACE_EXISTING))throw 1;
+            if(!extendedFile.Save(Json(opts).dump(2)))throw 1;
             dirty=false;
         }catch(...){notice="Cannot save config/extended.json";}
     }
+    void defaultOptions(){
+        opts=Options{};
+        auto src=Json::parse(std::ifstream(home/"assets/icons.json"));
+        for(auto& [group,items]:src.items())for(auto& [name,val]:items.items()){
+            Style s;s.group=group;s.name=name;
+            if(name=="-1")s.name=group=="POIMonsters"?"POI Monster":"Other Important";
+            s.x=val.at("CX");s.y=val.at("CY");s.size=val.at("Scale").get<int>();
+            s.visible=s.size>0;if(!s.size)s.size=16;
+            if(name=="Rare Monster"){s.color={.25f,.61f,1};s.width=4;}
+            s.path=name=="Rare Monster"||name=="Shrine";
+            opts.items.push_back(s);
+        }
+        Style t;t.name="Transition";t.group="OtherImportantObjects";t.x=0;t.y=2;opts.items.push_back(t);
+    }
+    void normalizeOptions(){
+        opts.limit=std::clamp(opts.limit,1,4096);
+        for(auto& s:opts.items){
+            s.source=std::clamp(s.source,0,3);if(s.source!=0)s.byName=false;
+            s.size=std::clamp(s.size,1,128);s.width=std::clamp(s.width,1,10);
+            s.x=std::clamp(s.x,0,13);s.y=std::clamp(s.y,0,76);
+            if(s.file.find_first_of("/\\:")!=std::string::npos||s.file=="..")s.file.clear();
+        }
+        if(!opts.supplyPresetAdded){
+            // Adopt existing room rules without changing their icon, category or path settings.
+            bool existing=std::any_of(opts.items.begin(),opts.items.end(),[](const Style& s){
+                if(s.source!=2||s.exact||s.match.empty())return false;
+                const auto key=lower(s.match);
+                return std::string("metadata/terrain/gallows/leagues/conquerors/encounters/act_1/act_1_genericsupplies/act1_supplies_01.arm").find(key)!=std::string::npos&&
+                       std::string("metadata/terrain/gallows/leagues/conquerors/encounters/act_4/act_4_genericsupplies/act4_supplies_precursor_01.arm").find(key)!=std::string::npos;
+            });
+            if(!existing){
+                Style s;s.name="Supply Chest";s.group="League Mechanics";s.match="GenericSupplies/";
+                s.source=2;s.path=true;s.x=1;s.y=58;opts.items.push_back(s);
+            }
+            opts.supplyPresetAdded=true;dirty=true;
+        }
+        initializeGroups();
+    }
     void load(){
-        home=DirectoryPath();opts=Options{};loaded=false;notice.clear();
+        home=DirectoryPath();opts=Options{};loaded=false;dirty=false;notice.clear();
         try{
-            std::ifstream in(home/"config/extended.json");
-            if(in)opts=Json::parse(in).get<Options>();
-            else {
-                auto src=Json::parse(std::ifstream(home/"assets/icons.json"));
-                for(auto& [group,items]:src.items())for(auto& [name,val]:items.items()){
-                    Style s;s.group=group;s.name=name;
-                    if(name=="-1")s.name=group=="POIMonsters"?"POI Monster":"Other Important";
-                    s.x=val.at("CX");s.y=val.at("CY");s.size=val.at("Scale").get<int>();
-                    s.visible=s.size>0;if(!s.size)s.size=16;
-                    if(name=="Rare Monster"){s.color={.25f,.61f,1};s.width=4;}
-                    s.path=name=="Rare Monster"||name=="Shrine";
-                    opts.items.push_back(s);
-                }
-                Style t;t.name="Transition";t.group="OtherImportantObjects";t.x=0;t.y=2;opts.items.push_back(t);
-            }
-            opts.limit=std::clamp(opts.limit,1,4096);
-            for(auto& s:opts.items){
-                s.source=std::clamp(s.source,0,3);if(s.source!=0)s.byName=false;
-                s.size=std::clamp(s.size,1,128);s.width=std::clamp(s.width,1,10);
-                s.x=std::clamp(s.x,0,13);s.y=std::clamp(s.y,0,76);
-                if(s.file.find_first_of("/\\:")!=std::string::npos||s.file=="..")s.file.clear();
-            }
-            if(!opts.supplyPresetAdded){
-                // Adopt existing room rules without changing their icon, category or path settings.
-                bool existing=std::any_of(opts.items.begin(),opts.items.end(),[](const Style& s){
-                    if(s.source!=2||s.exact||s.match.empty())return false;
-                    const auto key=lower(s.match);
-                    return std::string("metadata/terrain/gallows/leagues/conquerors/encounters/act_1/act_1_genericsupplies/act1_supplies_01.arm").find(key)!=std::string::npos&&
-                           std::string("metadata/terrain/gallows/leagues/conquerors/encounters/act_4/act_4_genericsupplies/act4_supplies_precursor_01.arm").find(key)!=std::string::npos;
+            const auto state=extendedFile.Load(home/"config/extended.json",
+                [this](const std::string& text){
+                    try{
+                        const auto json=Json::parse(text);
+                        if(!json.is_object()||!json.contains("items")||!json.at("items").is_array())return false;
+                        opts=json.get<Options>();
+                        return true;
+                    }catch(...){return false;}
+                }, [this]{
+                    defaultOptions();normalizeOptions();
+                    return Json(opts).dump(2);
                 });
-                if(!existing){
-                    Style s;s.name="Supply Chest";s.group="League Mechanics";s.match="GenericSupplies/";
-                    s.source=2;s.path=true;s.x=1;s.y=58;opts.items.push_back(s);
-                }
-                opts.supplyPresetAdded=true;dirty=true;
+            if(state==SettingsFile::State::Missing)defaultOptions();
+            if(state==SettingsFile::State::Loaded||state==SettingsFile::State::Missing)normalizeOptions();
+            if(const auto problem=extendedFile.TakeProblem();!problem.empty()){
+                notice=problem;
+                ctx()->Log.Warn(("[Radar extended] "+problem).c_str());
             }
-            initializeGroups();loaded=true;
+            loaded=true;
         }catch(...){notice="Invalid Radar configuration. Check assets/icons.json and config/extended.json.";}
     }
     ImTextureID image(const Style& s){
@@ -205,3 +223,4 @@
             ImGui::PopID();
         }
     }
+

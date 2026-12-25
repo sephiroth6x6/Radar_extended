@@ -158,32 +158,37 @@
             routes.emplace_back(m.style,std::move(points));
         }
     }
-    void paint(ImDrawList* dl,const E& player){
+    void paint(ImDrawList* dl,const E& player,const MapView& view){
         auto now=GetTickCount64(),current=ctx()->Game.GetAreaChangeCounter();
         if(area!=current||now>=nextScan){
             scan(player,current);area=current;nextScan=GetTickCount64()+(opts.walk?500:220);
         }
         if(paused&&opts.pause)return;
         ImVec2 origin;
-        if(ctx()->Render.GridToLargeMap(player.GridPositionX,player.GridPositionY,0,origin.x,origin.y)){
+        if(projectTarget(view,player.GridPositionX,player.GridPositionY,player.TerrainHeight,origin)){
             for(auto& [idx,points]:routes){
                 if(idx>=opts.items.size())continue;
                 auto& s=opts.items[idx];auto c=s.color;
                 ImU32 color=ImGui::ColorConvertFloat4ToU32({c[0],c[1],c[2],1});
                 ImVec2 last=origin;
                 for(auto it=points.rbegin();it!=points.rend();++it){
-                    ImVec2 pt;float height=ctx()->Terrain.GetTerrainHeight(int(it->x),int(it->y));
-                    if(!ctx()->Render.GridToLargeMap(it->x,it->y,height-player.TerrainHeight,pt.x,pt.y))break;
+                    const float height=ctx()->Terrain.GetTerrainHeight(int(it->x),int(it->y));
+                    ImVec2 pt;
+                    if(!projectTarget(view,it->x,it->y,height,pt))break;
                     dl->AddLine(last,pt,color,float(s.width));last=pt;
                 }
             }
         }
         for(auto& m:marks){
             if(m.style>=opts.items.size())continue;
-            auto& s=opts.items[m.style];ImVec2 pt;
-            if(!s.visible||!ctx()->Render.GridToLargeMap(m.x,m.y,m.z-player.TerrainHeight,pt.x,pt.y))continue;
+            auto& s=opts.items[m.style];
+            if(!s.visible)continue;
+            ImVec2 pt;
+            if(!projectTarget(view,m.x,m.y,m.z,pt))continue;
             float r=s.size*.5f;
+            if(!view.Shows(pt,std::max(r,4.f)))continue;
             if(auto id=image(s))dl->AddImage(id,{pt.x-r,pt.y-r},{pt.x+r,pt.y+r},uv(s),uv(s,1));
             else dl->AddCircleFilled(pt,4,IM_COL32_WHITE);
         }
     }
+

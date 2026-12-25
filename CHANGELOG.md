@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.6](releases/v0.1.6.md) · 2026-12-25
+
+Radar-Basis auf 1.0.9 aktualisiert: SDK-Korrekturen, robuste Konfigurationsspeicherung, persistente Terrain-Farbe, einheitliche Kartenprojektion mit Host-Fallback und Sichtbereichsfilter. Freundliche Monster behalten ihre eigene Kategorie. Supply-Chest-Instanzcache und Routenlogik unverändert.
+
 ## [0.1.5](releases/v0.1.5.md) · 2026-12-21
 
 Supply-Chest-Abschlüsse werden pro Karteninstanz im RAM zwischengespeichert, auch über Hideout-Rückkehr hinweg; automatische Scan-Anforderung bei aktiver Abschlussüberwachung.
@@ -23,3 +27,4 @@ Entity Explorer, eigene Kategorien, Drag-and-drop und Anzeigenamen. Korrekturen 
 ## 0.1.0 · 2026-12-19
 
 Erste Testversion mit Icon-Verwaltung, eigenen Zielen und Pathing auf der großen Karte.
+

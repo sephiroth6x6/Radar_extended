@@ -1,11 +1,12 @@
 # Radar extended – Windows x64 test build
 
-Based on [POEFixer/Radar](https://github.com/POEFixer/Radar/tree/34f735f71e7864c2d4892dfe3e5a93492242e456), SDK v6, POE2Fixer 364+ (365+ recommended for wider scan). The build overlays the files in src and Radar.vcxproj on that revision. The original atlas and preset positions come from the supplied legacy plugin.
+Based on [POEFixer/Radar](https://github.com/POEFixer/Radar/tree/986abdabff143a36d112abce6654c198f4b0c8a4), Radar 1.0.9 / SDK v6, POE2Fixer 364+ (365+ recommended for wider scan). The build overlays the files in src and Radar.vcxproj on that revision. The original atlas and preset positions come from the supplied legacy plugin.
 
-## Version 0.1.5 (Supply Chest instance tracking)
+## Version 0.1.6 (Upstream Radar 1.0.9)
 
-[Änderungen und Bedienung auf Deutsch](releases/v0.1.5.md) · [Data Explorer test instructions](releases/v0.1.2.md) · [Release history](CHANGELOG.md)
+[Änderungen und Bedienung auf Deutsch](releases/v0.1.6.md) · [Data Explorer test instructions](releases/v0.1.2.md) · [Release history](CHANGELOG.md)
 
+- **Upstream 1.0.9**: crash-resistant settings writes, damaged/unreadable config protection, persisted terrain color, shared map projection and off-screen icon culling; friendly monsters use their separate Friendly category rather than hostile subtype/rarity icons.
 - **Objects → Data Explorer**: entities (including optional wider sleeping scan), terrain TGT locations, generated area rooms, and JSON snapshot comparison. Optional wider scan needs host 365+ for full support. TGT and room markers are approximate static targets, not confirmed chests.
 - **Supply Chest**: mapwide room marker, hidden after confirmed opening (position unchanged); completion is cached by area hash and generated room layout across hideout visits. Wider entity scan is automatically requested for active Supply Chest completion tracking. Existing broad room rules are retained.
 - **Pathing**: routes to reachable nearby cells, including winding routes; no automatic movement.
@@ -20,7 +21,7 @@ In Plugins → Plugin Manager → Add from GitHub enter https://github.com/sephi
 1. Open Icon Management → Overview. Set a new Rare Monster icon and change its size. Check that the Shrine icon stays unchanged.
 2. Open Pathing. Rare Monster starts blue at 4 px and Shrine yellow at 3 px. Test nearest per type and all. Disable Use walkable terrain to draw direct lines. If no walkable route can be calculated, terrain mode omits the line.
 3. In Custom, import a PNG up to 2 MB. Set a target name and a known metadata substring. Select add to overview and save. Check the Custom Icons group. The first matching custom rule overrides the built-in marker.
-4. Restart and check config/extended.json. Back up this file and assets/custom before updates.
+4. Restart and check config/extended.json. Back up this file, config/settings.json and assets/custom before updates. If settings are damaged, the plugin uses defaults without overwriting the damaged file until you change settings, then retains the original as .corrupt or .unreadable.
 
 ## Scope
 
@@ -29,3 +30,4 @@ Large map only. No movement automation. Name matching uses player name or the me
 ## Build
 
 See .github/workflows/windows.yml for dependencies and build.ps1 for packaging. Push builds produce an Actions artifact. Adding a versioned release note on main or running the workflow manually publishes Radar_extended.zip after validation. The Windows release workflow also loads the packaged DLL and verifies its PluginSDK_GetInfo version against the release version. A successful build does not verify in-game behavior.
+

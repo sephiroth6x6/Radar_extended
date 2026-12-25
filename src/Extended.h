@@ -74,6 +74,8 @@ static ComPtr<ID3D11ShaderResourceView> loadTexture(void* ptr,const fs::path& fi
     return view;
 }
 static std::string category(const E& e){
+    // Friendly monsters must not fall through to hostile subtype/rarity icons.
+    if(e.EntityType==T::Monster&&e.EntityState==State::MonsterFriendly)return "Friendly";
     switch(e.EntitySubtype){
     case S::BreachChest:return "Breach Chest";
     case S::Strongbox:return "Strongbox";
@@ -89,7 +91,6 @@ static std::string category(const E& e){
     }
     switch(e.EntityType){
     case T::Monster:{
-        if(e.EntityState==State::MonsterFriendly)return "Friendly";
         if(e.EntityState==State::PinnacleBossHidden)return "Pinnacle Boss Not Attackable";
         static const char* rarity[]={"Normal Monster","Magic Monster","Rare Monster","Unique Monster"};
         return rarity[std::clamp(e.Rarity,0,3)];}
@@ -104,3 +105,4 @@ static std::string category(const E& e){
     default:return "";
     }
 }
+

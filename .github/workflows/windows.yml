@@ -4,7 +4,7 @@ on:
   push:
     paths: ['releases/v*.md','src/**','tests/**','tools/verify_plugin.py','build.ps1','.github/workflows/windows.yml']
 env:
-  PLUGIN_VERSION: '0.1.5'
+  PLUGIN_VERSION: '0.1.6'
 permissions:
   contents: read
 jobs:
@@ -12,6 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: POEFixer/Radar
+          ref: 986abdabff143a36d112abce6654c198f4b0c8a4
+          path: base
+      - run: g++ -std=c++20 -O2 -Wall -Wextra -pedantic -Itests/stubs -Ibase/POEFixer -Ibase/Plugins/Radar/src tests/settings.cpp -o settings_tests && ./settings_tests
       - run: g++ -std=c++20 -O2 -Wall -Wextra -pedantic tests/route_completion.cpp -o route_tests && ./route_tests
   build:
     needs: unit-tests
@@ -21,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: POEFixer/Radar
-          ref: 34f735f71e7864c2d4892dfe3e5a93492242e456
+          ref: 986abdabff143a36d112abce6654c198f4b0c8a4
           path: base
       - uses: actions/checkout@v4
         with:
@@ -64,3 +70,4 @@ jobs:
           fi
           gh release create v"$PLUGIN_VERSION" Radar_extended.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Radar extended $PLUGIN_VERSION" --notes-file "releases/v$PLUGIN_VERSION.md"
           gh release view v"$PLUGIN_VERSION" --json url,assets
+

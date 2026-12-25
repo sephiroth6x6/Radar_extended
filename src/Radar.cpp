@@ -22,6 +22,7 @@
 #include "lang_en.generated.h"   // once per DLL, after PluginSDK.h
 
 #include "RadarSettings.h"
+#include "SettingsFile.h"
 #include "Extended.h"
 
 #include <imgui.h>
@@ -42,7 +43,7 @@ public:
         if (ctx()->ImGuiContext) {
             ImGui::SetCurrentContext(static_cast<ImGuiContext*>(ctx()->ImGuiContext));
         }
-        std::lock_guard lock(guard);m_s.Load(DirectoryPath());load();clearDraft();explorer=Explorer{};nextScan=0;completion.clear();nextCompletion=0;applyWideScan(true);
+        std::lock_guard lock(guard);loadBaseSettings();load();clearDraft();explorer=Explorer{};nextScan=0;completion.clear();nextCompletion=0;applyWideScan(true);
 
         // No grid load here and no OnAreaChange: the event fires when the worker
         // sees the area change, before the new walkable grid may be parsed.
@@ -53,12 +54,12 @@ public:
     }
 
     void OnDisable() override {
-        std::lock_guard lock(guard);ctx()->Overlay.SetEntityScanFlags(0);ctx()->Overlay.SetIncludeSleepingEntities(false);save();textures.clear();marks.clear();routes.clear();
+        std::lock_guard lock(guard);ctx()->Overlay.SetEntityScanFlags(0);ctx()->Overlay.SetIncludeSleepingEntities(false);save();saveBaseSettings();textures.clear();marks.clear();routes.clear();
         m_walkable.Reset();
         for (auto& level : m_levels) std::vector<WalkPoint>().swap(level);
         std::vector<ImVec2>().swap(m_dots);
         std::vector<PluginSDK::Entity>().swap(m_entities);
-        m_heightFactor = 0.f;
+        m_heightFactor = 0.f; m_heightMeasured=false;
         ctx()->Log.Info("Radar v6 disabled");
     }
 
@@ -73,6 +74,7 @@ public:
         if(ImGui::BeginTabItem("General Settings")){
             toggle("Enable Radar Overlay",opts.overlay);
             toggle("Terrain overlay",m_s.DrawWalkable);
+            dirty|=ImGui::ColorEdit4("Terrain color",&m_s.WalkableColor.x,ImGuiColorEditFlags_NoInputs);
             toggle("Hide in towns and hideouts",opts.town);
             toggle("Hide when alt-tabbed",opts.foreground);
             toggle("Hide on pause",opts.pause);
@@ -103,7 +105,7 @@ public:
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
-        if(dirty){applyWideScan();nextScan=0;if(!ImGui::IsAnyItemActive()){save();m_s.Save(DirectoryPath());}}
+        if(dirty){applyWideScan();nextScan=0;if(!ImGui::IsAnyItemActive()){save();saveBaseSettings();}}
     }
 
     void DrawUI() override {
@@ -116,34 +118,74 @@ public:
         // Completion is observed even when the large map is closed; pathfinding
         // and marker rendering remain gated by the map transform.
         const PluginSDK::MapTransform t = ctx()->Render.GetLargeMapTransform();
-        if (!t.IsVisible) { pollCompletion(); return; }
+        if (!t.IsVisible || !std::isfinite(t.ScaleX) || !std::isfinite(t.ScaleY) ||
+            t.ScaleX == 0.f || t.ScaleY == 0.f) { pollCompletion(); return; }
 
         const PluginSDK::Entity player = ctx()->Entities.GetPlayer();
         if(!player.IsValid)return;
         // The host projection takes heights RELATIVE to the player (the built-in
         // radar passes entityZ - playerZ); absolute heights shift every point.
-        const float playerZ = player.IsValid ? player.TerrainHeight : 0.f;
+        const float playerZ = player.TerrainHeight;
 
         ImDrawList* dl = ImGui::GetBackgroundDrawList();
         if (!dl) return;
+        const MapView view{t, HeightFactor(t), playerZ, m_heightMeasured, dl->GetClipRectMin(), dl->GetClipRectMax()};
 
         if (m_s.DrawWalkable) {
             RefreshWalkableCache();
-            DrawWalkable(dl, t, playerZ);
+            DrawWalkable(dl, view);
         } else if (m_walkable.Valid()) {
             // Do not keep an old area's grid pinned while the layer is off.
             m_walkable.Reset();
             for (auto& level : m_levels) level.clear();
         }
-        paint(dl,player);
+        paint(dl,player,view);
     }
 
     void SaveSettings() override {
         std::lock_guard lock(guard);save();
-        m_s.Save(DirectoryPath());
+        saveBaseSettings();
     }
 
 private:
+    SettingsFile baseFile;
+    void loadBaseSettings() {
+        m_s = RadarSettings{};
+        baseFile.Load(DirectoryPath() / "config" / "settings.json",
+            [this](const std::string& text) {
+                try { if(!Json::parse(text).is_object()) return false; }
+                catch (...) { return false; }
+                return m_s.FromText(text);
+            }, [this] { return m_s.ToText(); });
+        if (const auto problem = baseFile.TakeProblem(); !problem.empty())
+            ctx()->Log.Warn(("[Radar extended] " + problem).c_str());
+    }
+    void saveBaseSettings() {
+        const auto text=m_s.ToText();
+        if(baseFile.ShouldReadAgain(text))loadBaseSettings();
+        else if(!baseFile.Save(text))ctx()->Log.Warn("[Radar extended] Cannot save settings.json");
+    }
+    // A single transform per frame, shared by terrain, routes and icons.
+    struct MapView {
+        PluginSDK::MapTransform t;
+        float heightFactor, playerZ;
+        bool measured;
+        ImVec2 clipMin, clipMax;
+        ImVec2 Project(float x,float y,float z) const {
+            const float dx=x-t.PlayerGridX,dy=y-t.PlayerGridY;
+            return {t.CenterX+t.ScaleX*(dx-dy),
+                    t.CenterY+t.ScaleY*((z-playerZ)*heightFactor-(dx+dy))};
+        }
+        bool Shows(const ImVec2& p,float margin) const {
+            return p.x>=clipMin.x-margin&&p.x<=clipMax.x+margin&&
+                   p.y>=clipMin.y-margin&&p.y<=clipMax.y+margin;
+        }
+    };
+    bool projectTarget(const MapView& view,float x,float y,float z,ImVec2& at) {
+        if(view.measured)at=view.Project(x,y,z);
+        else if(!ctx()->Render.GridToLargeMap(x,y,z-view.playerZ,at.x,at.y))return false;
+        return std::isfinite(at.x)&&std::isfinite(at.y);
+    }
     // Every kStep-th cell on each axis is a walkable dot.
     static constexpr int   kStep = 4;
     // Neighbouring walkable dots are at least this far apart on screen: the
@@ -239,7 +281,7 @@ private:
             ctx()->Render.GridToLargeMap(t.PlayerGridX, t.PlayerGridY, kProbeZ, bx, by) &&
             ax == t.CenterX && ay == t.CenterY && bx == t.CenterX) {
             const float f = (by - ay) / (kProbeZ * t.ScaleY);
-            if (std::isfinite(f)) m_heightFactor = f;
+            if (std::isfinite(f)&&f>0.f) {m_heightFactor = f;m_heightMeasured=true;}
         }
         if (m_heightFactor == 0.f) {
             const float conv = ctx()->Terrain.GetWorldToGridConvertor();
@@ -250,13 +292,8 @@ private:
 
     // Projects the cached points locally with the frame's transform (the same
     // math as Render.GridToLargeMap) and draws only the on-screen ones.
-    void DrawWalkable(ImDrawList* dl, const PluginSDK::MapTransform& t, float playerZ) {
-        if (!std::isfinite(t.ScaleX) || !std::isfinite(t.ScaleY) ||
-            t.ScaleX == 0.f || t.ScaleY == 0.f) return;
-        const float k = HeightFactor(t);
-        const float spacing = kStep * std::hypot(t.ScaleX, t.ScaleY);
-        const ImVec2 clipMin = dl->GetClipRectMin();
-        const ImVec2 clipMax = dl->GetClipRectMax();
+    void DrawWalkable(ImDrawList* dl, const MapView& view) {
+        const float spacing = kStep * std::hypot(view.t.ScaleX, view.t.ScaleY);
 
         // Coarse to fine: a finer level is added only while the dots stay at least
         // kMinDotSpacingPx apart and the frame stays within kMaxDots.
@@ -265,13 +302,10 @@ private:
             if (spacing * static_cast<float>(1u << level) < kMinDotSpacingPx) break;
             const size_t before = m_dots.size();
             for (const WalkPoint& p : m_levels[level]) {
-                const float dX = static_cast<float>(p.ix * kStep) - t.PlayerGridX;
-                const float dY = static_cast<float>(p.iy * kStep) - t.PlayerGridY;
-                const float sx = t.CenterX + t.ScaleX * (dX - dY);
-                const float sy = t.CenterY + t.ScaleY * ((p.z - playerZ) * k - (dX + dY));
-                if (sx < clipMin.x - 2.f || sx > clipMax.x || sy < clipMin.y - 2.f || sy > clipMax.y)
-                    continue;
-                m_dots.push_back(ImVec2(sx, sy));
+                const auto at=view.Project(float(p.ix*kStep),float(p.iy*kStep),p.z);
+                if(!view.Shows(at,2.f))continue;
+                m_dots.push_back(at);
+                if(m_dots.size()>kMaxDots)break;
             }
             if (m_dots.size() > kMaxDots) {
                 m_dots.resize(before);
@@ -296,6 +330,7 @@ private:
     std::vector<ImVec2>             m_dots;   // this frame's walkable dots
     std::vector<PluginSDK::Entity>  m_entities;   // this frame's drawn entity types
     float                           m_heightFactor = 0.f;
+    bool                            m_heightMeasured = false;
 };
 
 // ----------------------------------------------------------------------------
@@ -314,6 +349,7 @@ extern "C" PLUGIN_API void DestroyPlugin(PluginSDK::Plugin* p) {
 POEFIXER_PLUGIN_INFO(
     "Radar_extended",
     "Radar extended",
-    "0.1.5",
+    "0.1.6",
     "sephiroth6x6 / POEFixer",
     "Draws nearby monsters, NPCs, chests, area transitions and the walkable map on the in-game large map.")
+
