@@ -52,10 +52,11 @@
     void scan(const E& p,uint64_t current){
         completion.activate(current);
         marks.clear();routes.clear();
-        auto match=[](const Style& s,const std::string& value){
-            if(s.match.empty())return false;
-            const auto term=lower(s.match);
-            return s.exact?value==term:value.find(term)!=std::string::npos;
+        std::vector<std::vector<std::string>> patterns;
+        patterns.reserve(opts.items.size());
+        for(const auto& s:opts.items)patterns.push_back(RadarTargets::terms(s.match));
+        auto match=[&](size_t i,const std::string& value){
+            return RadarTargets::matches(patterns[i],value,opts.items[i].exact);
         };
         auto mark=[&](size_t index,float x,float y,float z){
             if(index>=opts.items.size()||marks.size()>=size_t(opts.limit)||
@@ -81,7 +82,7 @@
                 if(s.match.empty()){if(s.originalName==cat)index=i;continue;}
                 if(self||s.source==1||s.source==2)continue;
                 const auto& value=s.source==3?tgt:s.byName?name:meta;
-                if(match(s,value)){index=i;break;}
+                if(match(i,value)){index=i;break;}
             }
             mark(index,e.GridPositionX,e.GridPositionY,e.TerrainHeight);
         };
@@ -107,7 +108,7 @@
             auto value=lower(path);
             for(size_t i=0;i<opts.items.size();++i){
                 auto& s=opts.items[i];
-                if(s.source==source&&(s.visible||s.path)&&match(s,value)){
+                if(s.source==source&&(s.visible||s.path)&&match(i,value)){
                     mark(i,x,y,ctx()->Terrain.GetTerrainHeight(int(x),int(y)));break;
                 }
             }

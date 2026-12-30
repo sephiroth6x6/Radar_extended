@@ -67,10 +67,10 @@
         if(!opts.overlay||!opts.hideCompleted||opts.opened)return false;
         return std::any_of(opts.items.begin(),opts.items.end(),[](const Style& s){
             if(s.source!=2||s.match.empty()||(!s.visible&&!s.path))return false;
-            const auto term=lower(s.match);
-            if(term.find("suppl")!=std::string::npos)return true;
+            const auto terms=RadarTargets::terms(s.match);
+            if(std::any_of(terms.begin(),terms.end(),[](auto& t){return t.find("suppl")!=std::string::npos;}))return true;
             const std::string example="metadata/terrain/gallows/leagues/conquerors/encounters/act_1/act_1_genericsupplies/act1_supplies_01.arm";
-            return s.exact?term==example:example.find(term)!=std::string::npos;
+            return RadarTargets::matches(terms,example,s.exact);
         });
     }
     void applyWideScan(bool force=false){
@@ -228,13 +228,13 @@
             explorer.message="Cannot use an empty or oversized resource path.";return;
         }
         for(const auto& s:opts.items)
-            if(s.source==source&&!s.byName&&s.exact&&lower(s.match)==lower(path)){
+            if(s.source==source&&!s.byName&&s.exact&&RadarTargets::matches(s,path)){
                 explorer.message="Already in Custom: "+s.name;return;
             }
         Style s;s.name=r.name.size()<sizeof(title)&&!r.name.empty()?r.name:"Target "+std::to_string(r.id);
         s.match=path;s.group="Custom Icons";s.exact=true;s.overview=true;s.source=source;
         s.x=1;s.y=58;s.sourceType=r.type;
-        opts.items.push_back(s);dirty=true;nextScan=0;
+        opts.items.push_back(s);RadarTargets::normalizeOrder(opts);dirty=true;nextScan=0;
         explorer.message="Added to Icon Management > Custom: "+s.name;
     }
     void explorerDiagnostics(){
@@ -349,3 +349,4 @@
         ImGui::EndTabBar();
         if(!x.message.empty())ImGui::TextWrapped("%s",x.message.c_str());
     }
+

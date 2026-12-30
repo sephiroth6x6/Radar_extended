@@ -84,17 +84,17 @@ public:
         if(ImGui::BeginTabItem("Icon Management")){
             if(ImGui::BeginTabBar("icons")){
                 if(ImGui::BeginTabItem("Overview")){overview();ImGui::EndTabItem();}
+                if(ImGui::BeginTabItem("Pathing")){pathing();ImGui::EndTabItem();}
                 if(ImGui::BeginTabItem("Custom")){custom();ImGui::EndTabItem();}
                 ImGui::EndTabBar();
             }ImGui::EndTabItem();
         }
-        if(ImGui::BeginTabItem("Pathing")){pathing();ImGui::EndTabItem();}
-        if(ImGui::BeginTabItem("Objects")){
+        if(ImGui::BeginTabItem("Entity Scan")){
             if(ImGui::BeginTabBar("Object views")){
                 if(ImGui::BeginTabItem("Data Explorer")){
                     entityExplorer();ImGui::EndTabItem();
                 }
-                if(ImGui::BeginTabItem("Object Filters")){
+                if(ImGui::BeginTabItem("Filters")){
                     toggle("Monsters",m_s.DrawMonsters);toggle("NPCs",m_s.DrawNpcs);
                     toggle("Chests",m_s.DrawChests);toggle("Include opened chests",opts.opened);
                     toggle("Hide completed mechanics",opts.hideCompleted);
@@ -349,7 +349,7 @@ extern "C" PLUGIN_API void DestroyPlugin(PluginSDK::Plugin* p) {
 POEFIXER_PLUGIN_INFO(
     "Radar_extended",
     "Radar extended",
-    "0.1.6",
+    "0.1.7",
     "sephiroth6x6 / POEFixer",
     "Draws nearby monsters, NPCs, chests, area transitions and the walkable map on the in-game large map.")
 

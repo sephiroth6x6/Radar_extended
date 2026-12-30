@@ -17,14 +17,12 @@
             opts.groups.try_emplace(s.group,defaultGroupName(s.group));
         }
         opts.groups.try_emplace("Custom Icons","Custom Icons");
+        RadarTargets::normalizeOrder(opts);
         selectedGroup=opts.groups.count("BaseIcons")?"BaseIcons":opts.groups.begin()->first;
         renameIndex=-1;requestRename=false;
     }
     bool moveEntity(int i,const std::string& target){
-        if(i<0||i>=int(opts.items.size())||!opts.groups.count(target))return false;
-        auto& s=opts.items[i];
-        if(s.group==target)return false;
-        s.group=target;
+        if(i<0||!RadarTargets::moveMember(opts,size_t(i),target))return false;
         if(edit==i)draft.group=target;
         dirty=true;return true;
     }
@@ -53,24 +51,35 @@
                 int n=1;
                 do{renameGroup="user_"+std::to_string(n++);}while(opts.groups.count(renameGroup));
             }
-            opts.groups[renameGroup]=value;selectedGroup=renameGroup;
+            opts.groups[renameGroup]=value;selectedGroup=renameGroup;RadarTargets::normalizeOrder(opts);
         }
         dirty=true;return true;
     }
     void groupManager(){
         if(!ImGui::CollapsingHeader("Categories & Entities",ImGuiTreeNodeFlags_DefaultOpen))return;
-        ImGui::TextWrapped("Select a category. Drag an entity onto another category. Overview visibility stays unchanged.");
+        ImGui::TextWrapped("Drag categories or targets above/below rows to reorder. Drop a target on another category to move it. Detection priority stays unchanged.");
         if(ImGui::Button("+ Category"))startRename(-1,"");
         ImGui::SameLine();
         if(ImGui::Button("Rename category"))startRename(-1,selectedGroup);
         const float h=ImGui::GetFrameHeightWithSpacing()*8;
         if(ImGui::BeginChild("categories",{ImGui::GetContentRegionAvail().x*.38f,h},ImGuiChildFlags_Borders)){
-            for(const auto& [key,label]:opts.groups){
+            const auto order=opts.groupOrder;
+            for(const auto& key:order){
+                const auto& label=opts.groups.at(key);
                 int count=0;for(auto& s:opts.items)count+=s.group==key;
                 ImGui::PushID(key.c_str());
                 std::string caption=label+" ("+std::to_string(count)+")###category";
                 if(ImGui::Selectable(caption.c_str(),selectedGroup==key,0,{0,ImGui::GetFrameHeight()}))selectedGroup=key;
+                const bool after=ImGui::GetMousePos().y>(ImGui::GetItemRectMin().y+ImGui::GetItemRectMax().y)*.5f;
+                if(ImGui::BeginDragDropSource()){
+                    ImGui::SetDragDropPayload("RADAR_CATEGORY",key.c_str(),key.size()+1);
+                    ImGui::TextUnformatted(label.c_str());ImGui::EndDragDropSource();
+                }
                 if(ImGui::BeginDragDropTarget()){
+                    if(auto payload=ImGui::AcceptDragDropPayload("RADAR_CATEGORY")){
+                        const std::string moving(static_cast<const char*>(payload->Data),size_t(payload->DataSize-1));
+                        if(RadarTargets::reorder(opts.groupOrder,moving,key,after))dirty=true;
+                    }
                     if(auto payload=ImGui::AcceptDragDropPayload("RADAR_ENTITY")){
                         if(payload->DataSize==sizeof(int)&&moveEntity(*static_cast<const int*>(payload->Data),key))
                             selectedGroup=key;
@@ -82,15 +91,25 @@
         }ImGui::EndChild();ImGui::SameLine();
         if(ImGui::BeginChild("members",{0,h},ImGuiChildFlags_Borders)){
             bool empty=true;
-            for(int i=0;i<int(opts.items.size());++i){
-                auto& s=opts.items[i];if(s.group!=selectedGroup)continue;
+            for(size_t index:RadarTargets::members(opts,selectedGroup)){
+                const int i=int(index);auto& s=opts.items[index];
                 empty=false;ImGui::PushID(i);
                 if(auto tex=image(s)){ImGui::Image(tex,{20,20},uv(s),uv(s,1));ImGui::SameLine();}
                 const float width=std::max(32.f,ImGui::GetContentRegionAvail().x-ImGui::CalcTextSize("Rename").x-2*ImGui::GetStyle().FramePadding.x-ImGui::GetStyle().ItemSpacing.x);
                 ImGui::Selectable((s.name+"###member").c_str(),false,0,{width,ImGui::GetFrameHeight()});
+                const bool after=ImGui::GetMousePos().y>(ImGui::GetItemRectMin().y+ImGui::GetItemRectMax().y)*.5f;
                 if(ImGui::BeginDragDropSource()){
                     ImGui::SetDragDropPayload("RADAR_ENTITY",&i,sizeof i);
                     ImGui::TextUnformatted(s.name.c_str());ImGui::EndDragDropSource();
+                }
+                if(ImGui::BeginDragDropTarget()){
+                    if(auto payload=ImGui::AcceptDragDropPayload("RADAR_ENTITY")){
+                        if(payload->DataSize==sizeof(int)){
+                            const int moving=*static_cast<const int*>(payload->Data);
+                            if(moving>=0&&RadarTargets::reorderMember(opts,size_t(moving),index,after))dirty=true;
+                        }
+                    }
+                    ImGui::EndDragDropTarget();
                 }
                 ImGui::SameLine();if(ImGui::Button("Rename"))startRename(i,"");
                 ImGui::PopID();
@@ -107,3 +126,4 @@
             ImGui::EndPopup();
         }
     }
+

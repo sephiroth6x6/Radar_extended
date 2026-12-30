@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.7](releases/v0.1.7.md) · 2026-12-30
+
+Semikolon-ODER-Regeln; einheitliche Overview-Spalten; neue Reiterstruktur; manuelle Kategorie-/Target-Sortierung ohne Änderung der Match-Priorität; separate Kategorie-JSON-Dateien mit Migration und Sicherung; Basis Radar 1.1.0 / SDK v6 (POEFixer 438).
+
 ## [0.1.6](releases/v0.1.6.md) · 2026-12-25
 
 Radar-Basis auf 1.0.9 aktualisiert: SDK-Korrekturen, robuste Konfigurationsspeicherung, persistente Terrain-Farbe, einheitliche Kartenprojektion mit Host-Fallback und Sichtbereichsfilter. Freundliche Monster behalten ihre eigene Kategorie. Supply-Chest-Instanzcache und Routenlogik unverändert.
