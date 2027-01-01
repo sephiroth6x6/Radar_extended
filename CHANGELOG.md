@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.9](releases/v0.1.9.md) · 2027-01-01
+
+Größere Walkable-Raster (32 Mio. Zellen), speichersparende Pfadberechnung, optionale Routendistanz, Overview-Filter und erweiterte Diagnostics-Snapshots (Schema 2). Individuelle Abschlusserkennung folgt in v0.2.0.
+
 ## [0.1.8](releases/v0.1.8.md) · 2027-01-01
 
 UI & Quality of Life: unified custom editor, category selection, duplicates, compact overview and general settings, adjustable locked widths, path styles and standalone preview, streamlined Entity Scan with prefilled custom drafts.

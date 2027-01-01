@@ -76,5 +76,13 @@ int main(){
     Options empty;empty.groups["custom"]="Custom Icons";normalizeOrder(empty);
     assert(deleteEmptyGroup(empty,"custom")&&empty.emptyCategories&&encode(empty).empty());
     assert(general(empty).get<Options>().emptyCategories);
+    // v0.1.9: filter combines the query with overview/visibility/path flags.
+    Style filtered;filtered.name="Supply Chest";filtered.visible=false;filtered.path=true;
+    assert(overviewMatches(filtered,"supply",0)&&!overviewMatches(filtered,"supply",1)&&overviewMatches(filtered,"supply",2));
+    assert(!overviewMatches(filtered,"shrine",2));
+    filtered.overview=false;assert(!overviewMatches(filtered,"supply",0)&&!overviewMatches(filtered,"supply",2));
+    Json oldConfig=general(o);oldConfig.erase("showDistance");
+    assert(!oldConfig.get<Options>().showDistance);
+    o.showDistance=true;assert(general(o).get<Options>().showDistance);
     std::cout<<"Target OR matching, independent sorting, migration, JSON roundtrip, rename, recovery and protection passed\n";
 }

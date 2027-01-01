@@ -16,7 +16,7 @@
         char search[256]{};
         std::string message,areaName,areaHash,selectedKey;
 
-        Json baseline=nullptr,latest=nullptr,delta=nullptr;
+        Json baseline=nullptr,latest=nullptr,delta=nullptr,context=nullptr;
     } explorer;
     static const char* typeText(int type){
         switch(static_cast<T>(type)){
@@ -111,6 +111,22 @@
             x.rows.clear();x.filtered.clear();x.ready=false;return;
         }
         x.ready=false;x.rows.clear();x.areaName=snap.CurrentAreaName;x.areaHash=snap.CurrentAreaHash;
+        PluginSDK::HeightGridHandle heights;
+        if(force){
+            const auto grid=ctx()->Terrain.GetWalkableGrid();
+            heights=ctx()->Terrain.GetHeightGrid();
+            x.context=Json{{"player",{{"grid_x",snap.Player.GridPositionX},{"grid_y",snap.Player.GridPositionY},
+                {"terrain_height",snap.Player.TerrainHeight}}},
+                {"walkable_grid",{{"valid",grid.Valid()},{"width",grid.Width()},{"height",grid.Height()},
+                    {"cells",int64_t(grid.Width())*grid.Height()},{"bytes",grid.SizeBytes()},{"cell_limit",RadarPath::MaxCells}}},
+                {"height_grid",{{"valid",heights.Valid()},{"width",heights.Width()},{"height",heights.Height()}}},
+                {"pathing",{{"mode",opts.walk?"walkable":"direct"},{"status","not_run_in_current_area"}}}};
+            if(!pathReport.is_null()&&pathReportArea==current){
+                x.context["pathing"]["last_scan"]=pathReport;
+                x.context["pathing"]["last_scan_age_ms"]=GetTickCount64()-pathReportTick;
+                x.context["pathing"]["status"]="last_scan_available";
+            }
+        }
         auto finish=[&](ExplorerRow r){
             r.position=std::isfinite(r.x)&&std::isfinite(r.y);
             r.distance=r.position?std::hypot(r.x-snap.Player.GridPositionX,r.y-snap.Player.GridPositionY):0.f;
@@ -120,6 +136,13 @@
             r.data["source"]=sourceText(r.source);r.data["path"]=r.path;
             r.data["grid_x"]=r.position?Json(r.x):Json(nullptr);
             r.data["grid_y"]=r.position?Json(r.y):Json(nullptr);
+            if(force&&r.source!=0){
+                r.data["terrain_height"]=nullptr;
+                if(heights.Valid()&&r.position&&r.x>=0&&r.y>=0&&r.x<heights.Width()&&r.y<heights.Height()){
+                    const float z=heights.Data()[size_t(int(r.y))*size_t(heights.Width())+size_t(int(r.x))];
+                    if(std::isfinite(z))r.data["terrain_height"]=z;
+                }
+            }
             x.rows.push_back(std::move(r));
         };
         std::map<std::string,unsigned> occurrences;
@@ -136,29 +159,41 @@
                 {"subtype",r.subtype},{"state",int(e.EntityState)},{"zone",int(e.Zone)},
                 {"valid",r.valid},{"sleeping",r.sleeping},{"chest_opened",r.opened},
                 {"tgt_path",r.tgt},{"components",r.components},{"category",category(e)}};
+            if(force){
+                r.data["terrain_height"]=e.TerrainHeight;
+                r.data["current_hp"]=e.Components.Life&&e.IsValid?Json(e.CurrentHP):Json(nullptr);
+                r.data["max_hp"]=e.Components.Life&&e.IsValid?Json(e.MaxHP):Json(nullptr);
+            }
             if(force&&e.IsValid&&e.Components.Chest){
                 auto chest=ctx()->Components.ReadChest(e.Components.Chest);
-                if(chest.Valid)r.data["chest_component"]=Json{{"opened",chest.IsOpened},{"label_visible",chest.IsLabelVisible}};
-                if(e.Components.Targetable){
-                    auto target=ctx()->Components.ReadTargetable(e.Components.Targetable);
-                    if(target.Valid)r.data["targetable_component"]=Json{{"targetable",target.IsTargetable},{"highlightable",target.IsHighlightable},{"hidden",target.HiddenFromPlayer}};
-                }
+                r.data["chest_component"]=Json{{"valid",chest.Valid}};
+                if(chest.Valid)r.data["chest_component"].update(Json{{"opened",chest.IsOpened},{"label_visible",chest.IsLabelVisible}});
+            }
+            if(force&&e.IsValid&&e.Components.Targetable){
+                const auto target=ctx()->Components.ReadTargetable(e.Components.Targetable);
+                r.data["targetable_component"]=Json{{"valid",target.Valid}};
+                if(target.Valid)r.data["targetable_component"].update(Json{{"targetable",target.IsTargetable},{"highlightable",target.IsHighlightable},
+                    {"targeted_by_player",target.IsTargetedByPlayer},{"hidden",target.HiddenFromPlayer},
+                    {"meets_quest_state",target.MeetsQuestState},{"meets_item_requirements",target.MeetsItemRequirements}});
             }
             // Explicit captures include component state for future mechanic-specific diagnosis.
             if(force&&e.IsValid&&e.Components.Shrine){
                 const auto shrine=ctx()->Components.ReadShrine(e.Components.Shrine);
-                if(shrine.Valid)r.data["shrine_component"]=Json{{"used",shrine.IsUsed}};
+                r.data["shrine_component"]=Json{{"valid",shrine.Valid}};
+                if(shrine.Valid)r.data["shrine_component"]["used"]=shrine.IsUsed;
             }
-            if(force&&e.IsValid&&e.EntityType!=T::Monster&&e.Components.StateMachine){
+            if(force&&e.IsValid&&e.Components.StateMachine){
                 const auto state=ctx()->Components.ReadStateMachine(e.Components.StateMachine);
+                r.data["state_machine"]=Json{{"valid",state.Valid}};
                 if(state.Valid){
                     Json values=Json::object();
-                    for(int i=0;i<std::clamp(state.StatesCount,0,32);++i){
+                    constexpr int captureLimit=256;
+                    for(int i=0;i<std::clamp(state.StatesCount,0,captureLimit);++i){
                         uint64_t value=0;
                         if(ctx()->Sekhema.GetStateMachineValue(e.Components.StateMachine,i,value))
                             values[std::to_string(i)]=value;
                     }
-                    r.data["state_machine"]=Json{{"count",state.StatesCount},{"values",std::move(values)}};
+                    r.data["state_machine"].update(Json{{"count",state.StatesCount},{"truncated",state.StatesCount>captureLimit},{"values",std::move(values)}});
                 }
             }
             finish(std::move(r));
@@ -193,7 +228,7 @@
     Json captureExplorer(){
         Json records=Json::object();
         for(const auto& r:explorer.rows)records[r.key]=r.data;
-        return Json{{"schema",1},{"area",explorer.areaName},{"area_counter",explorer.area},{"area_hash",explorer.areaHash},
+        return Json{{"schema",2},{"context",explorer.context},{"area",explorer.areaName},{"area_counter",explorer.area},{"area_hash",explorer.areaHash},
             {"wide_scan_requested",wideScanEffective},{"wide_scan_manual",opts.wideScan},{"wide_scan_auto",autoWideScan()},{"wide_scan_supported",ctx()->Overlay.HasEntityScanFlags()},
             {"rooms_supported",explorer.roomsSupported},{"rooms_ready",explorer.roomsReady},{"records",std::move(records)}};
     }

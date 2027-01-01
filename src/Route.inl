@@ -4,6 +4,18 @@
         void dot(RadarLine::Point p,float r){dl->AddCircleFilled({p.x,p.y},r,color,12);}
         void triangle(RadarLine::Point a,RadarLine::Point b,RadarLine::Point c){dl->AddTriangleFilled({a.x,a.y},{b.x,b.y},{c.x,c.y},color);}
     };
+    static float previewLength(const std::vector<RadarLine::Point>& points){
+        float length=0;
+        for(size_t i=1;i<points.size();++i)length+=std::hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y);
+        return length;
+    }
+    void drawDistance(ImDrawList* dl,ImVec2 p,float distance,ImU32 color){
+        char text[48];snprintf(text,sizeof text,"%.0f gu",distance);
+        const auto size=ImGui::CalcTextSize(text);
+        p.x-=size.x*.5f;
+        dl->AddRectFilled({p.x-2,p.y-1},{p.x+size.x+2,p.y+size.y+1},IM_COL32(0,0,0,185),3);
+        dl->AddText(p,color,text);
+    }
     void drawPathPreview(const Style& s){
         const float w=std::min(440.f,ImGui::GetContentRegionAvail().x),h=190.f;
         if(w<80)return;
@@ -27,18 +39,25 @@
             auto second=std::vector<RadarLine::Point>{pt(280,24),pt(360,24),extra};
             RadarLine::draw(opts.walk?second:std::vector<RadarLine::Point>{origin,extra},s.lineStyle,float(s.width),sink);
             dl->AddCircleFilled({extra.x,extra.y},6,color);
+            if(opts.showDistance){
+                auto full=common;full.insert(full.end(),second.begin(),second.end());
+                drawDistance(dl,{extra.x,extra.y+9},previewLength(opts.walk?full:std::vector<RadarLine::Point>{origin,extra}),IM_COL32_WHITE);
+            }
         }
         dl->AddTriangleFilled({origin.x,origin.y-9},{origin.x+7,origin.y+7},{origin.x-7,origin.y+7},IM_COL32_WHITE);
         dl->AddCircleFilled({target.x,target.y},6,color);
         dl->AddText({origin.x-10,origin.y+12},IM_COL32_WHITE,"Player");
         dl->AddText({target.x-10,target.y-21},color,"Target");
+        if(opts.showDistance)drawDistance(dl,{target.x,target.y+9},previewLength(opts.walk?primary:std::vector<RadarLine::Point>{origin,target}),IM_COL32_WHITE);
         dl->PopClipRect();
     }
     // One bounded flood per refresh for all requested destinations.
-    struct Marker{float x,y,z;size_t style;int cell=-1;float distance=0;};
+    struct Marker{float x,y,z;size_t style;int cell=-1;float distance=0;bool routed=false;};
     std::vector<Marker> marks;
     std::vector<std::pair<size_t,std::vector<ImVec2>>> routes;
     uint64_t area=0,nextScan=0;
+    Json pathReport=nullptr;
+    uint64_t pathReportArea=0,pathReportTick=0;
     bool paused=false;
     RadarCompletion::InstanceCache completion;
     uint64_t nextCompletion=0;
@@ -88,6 +107,9 @@
     void scan(const E& p,uint64_t current){
         completion.activate(current);
         marks.clear();routes.clear();
+        pathReportArea=current;pathReportTick=GetTickCount64();
+        pathReport=Json{{"mode",opts.walk?"walkable":"direct"},{"status","scan_started"},
+            {"player_grid_x",p.GridPositionX},{"player_grid_y",p.GridPositionY}};
         std::vector<std::vector<std::string>> patterns;
         patterns.reserve(opts.items.size());
         for(const auto& s:opts.items)patterns.push_back(RadarTargets::terms(s.match));
@@ -123,7 +145,7 @@
             mark(index,e.GridPositionX,e.GridPositionY,e.TerrainHeight);
         };
         auto snap=ctx()->Game.GetSnapshot();paused=snap.IsPaused;
-        if(ctx()->Game.GetAreaChangeCounter()!=current)return;
+        if(ctx()->Game.GetAreaChangeCounter()!=current){pathReport["status"]="area_changed";return;}
         bindCompletion(snap,current);
         observeCompletion(snap.Entities,current);
         nextCompletion=GetTickCount64()+500;
@@ -169,14 +191,23 @@
             if(!s.path)continue;
             indices.push_back(i);targets.push_back({m.x,m.y,s.source==2?46:24});
         }
-        if(indices.empty())return;
+        if(indices.empty()){pathReport["status"]="no_targets";return;}
         std::vector<RadarPath::Result> solved;
         if(opts.walk){
             auto grid=ctx()->Terrain.GetWalkableGrid();
-            if(!grid.Valid())return;
+            pathReport["grid_width"]=grid.Width();pathReport["grid_height"]=grid.Height();
+            pathReport["grid_cells"]=int64_t(grid.Width())*grid.Height();
+            pathReport["grid_cell_limit"]=RadarPath::MaxCells;
+            RadarPath::Diagnostics diagnostics;
+            const auto start=GetTickCount64();
             solved=RadarPath::Solve(grid.Data(),grid.SizeBytes(),grid.Width(),grid.Height(),
-                                    p.GridPositionX,p.GridPositionY,targets);
+                                    p.GridPositionX,p.GridPositionY,targets,&diagnostics);
+            pathReport["duration_ms"]=GetTickCount64()-start;
+            pathReport["status"]=diagnostics.status;pathReport["visited_cells"]=diagnostics.visited;
+        }else{
+            pathReport["status"]="ok";
         }
+        if(ctx()->Game.GetAreaChangeCounter()!=current){marks.clear();pathReport["status"]="area_changed";return;}
         std::map<size_t,float> best;
         for(size_t i=0;i<indices.size();++i){
             auto& m=marks[indices[i]];
@@ -192,7 +223,14 @@
             if(opts.walk){
                 for(auto [x,y]:solved[i].points)points.emplace_back(float(x),float(y));
             }else points.emplace_back(m.x,m.y);
-            routes.emplace_back(m.style,std::move(points));
+            m.routed=true;routes.emplace_back(m.style,std::move(points));
+        }
+        pathReport["targets"]=Json::array();
+        for(size_t i=0;i<indices.size();++i){
+            const auto& m=marks[indices[i]];const auto& style=opts.items[m.style];
+            const bool found=!opts.walk||solved[i].cell>=0;
+            pathReport["targets"].push_back(Json{{"target_id",style.id},{"name",style.name},{"grid_x",m.x},{"grid_y",m.y},
+                {"status",opts.walk?solved[i].status:"ok"},{"distance_grid_units",found?Json(m.distance):Json(nullptr)},{"selected_for_drawing",m.routed}});
         }
     }
     void paint(ImDrawList* dl,const E& player,const MapView& view){
@@ -227,6 +265,9 @@
             if(!view.Shows(pt,std::max(r,4.f)))continue;
             if(auto id=image(s))dl->AddImage(id,{pt.x-r,pt.y-r},{pt.x+r,pt.y+r},uv(s),uv(s,1));
             else dl->AddCircleFilled(pt,4,IM_COL32_WHITE);
+            if(opts.showDistance&&m.routed)
+                drawDistance(dl,{pt.x,pt.y+std::max(r,4.f)+3},opts.walk?m.distance:
+                    std::hypot(m.x-player.GridPositionX,m.y-player.GridPositionY),IM_COL32_WHITE);
         }
     }
 

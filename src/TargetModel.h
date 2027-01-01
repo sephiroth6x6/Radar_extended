@@ -25,7 +25,7 @@ struct Style {
 struct Options {
     bool all=false,walk=true,town=true,foreground=true,pause=true,overlay=true,opened=false,wideScan=false,hideCompleted=true,supplyPresetAdded=false;
     int limit=512,targetStorage=0;
-    bool lockColumns=false,emptyCategories=false;
+    bool lockColumns=false,emptyCategories=false,showDistance=false;
     uint64_t nextTargetId=1;
     std::array<float,5> columnWidths{300,65,150,80,80};
     std::array<float,8> explorerWidths{86,128,200,600,200,210,400,360};
@@ -33,7 +33,7 @@ struct Options {
     std::vector<std::string> groupOrder;
     std::vector<Style> items;
     std::map<std::string,std::string> groups;
-    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Options,all,walk,town,foreground,pause,overlay,opened,limit,items,groups,wideScan,hideCompleted,supplyPresetAdded,groupOrder,targetStorage,lockColumns,emptyCategories,nextTargetId,columnWidths,explorerWidths,overviewOpen)
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(Options,all,walk,town,foreground,pause,overlay,opened,limit,items,groups,wideScan,hideCompleted,supplyPresetAdded,groupOrder,targetStorage,lockColumns,emptyCategories,nextTargetId,columnWidths,explorerWidths,overviewOpen,showDistance)
 };
 
 namespace RadarTargets {
@@ -61,6 +61,10 @@ inline bool matches(const std::vector<std::string>& parts,const std::string& val
 }
 inline bool matches(const Style& s,const std::string& value){
     return matches(terms(s.match),lower(value),s.exact);
+}
+inline bool overviewMatches(const Style& s,const std::string& term,int filter){
+    return s.overview&&lower(s.name).find(term)!=std::string::npos&&
+        (filter==1?s.visible:filter==2?s.path:true);
 }
 inline std::vector<size_t> members(const Options& o,const std::string& group){
     std::vector<size_t> result;

@@ -5,7 +5,7 @@
     std::string notice;
     char query[96]{},title[96]{},pattern[4096]{};
     Style draft;
-    int edit=-1;
+    int edit=-1,overviewFilter=0;
     uint64_t pathSelection=0;
     bool focusCustom=false,scrollDraft=false;
     bool dirty=false,loaded=false;
@@ -171,9 +171,13 @@
     }
     void overview(){
         const float h=ImGui::GetFrameHeight(),spacing=ImGui::GetStyle().ItemSpacing.x;
-        const bool inlineButtons=ImGui::GetContentRegionAvail().x>300;
-        searchBar("overview","Search icons...",query,sizeof query,inlineButtons?2*(h+spacing):0);
+        const bool inlineButtons=ImGui::GetContentRegionAvail().x>430;
+        searchBar("overview","Search icons...",query,sizeof query,inlineButtons?140+3*spacing+2*h:0);
         if(inlineButtons)ImGui::SameLine();
+        ImGui::SetNextItemWidth(140);
+        const char* filters[]={"All","Visible","Pathing"};
+        ImGui::Combo("##overviewFilter",&overviewFilter,filters,3);
+        ImGui::SameLine();
         auto expandButton=[&](bool open){
             const auto p=ImGui::GetCursorScreenPos();
             if(ImGui::Button(open?"##expand":"##collapse",{h,h})){for(auto& g:opts.groupOrder)opts.overviewOpen[g]=open;dirty=true;}
@@ -189,15 +193,18 @@
         expandButton(true);ImGui::SameLine();expandButton(false);
         const char* names[]={"Name","Icon","Size (px)","Visible","Pathing"};
         const auto term=lower(query);
+        bool anyMatches=false;
         for(const auto& group:opts.groupOrder){
             auto ids=RadarTargets::members(opts,group);
-            ids.erase(std::remove_if(ids.begin(),ids.end(),[&](size_t i){const auto& s=opts.items[i];return !s.overview||lower(s.name).find(term)==std::string::npos;}),ids.end());
+            ids.erase(std::remove_if(ids.begin(),ids.end(),[&](size_t i){const auto& s=opts.items[i];return !RadarTargets::overviewMatches(s,term,overviewFilter);}),ids.end());
             if(ids.empty())continue;
+            anyMatches=true;
             const std::string label=opts.groups.at(group)+"###overview_"+group;
             const bool saved=opts.overviewOpen.count(group)?opts.overviewOpen.at(group):true;
-            ImGui::SetNextItemOpen(!term.empty()||saved,ImGuiCond_Always);
+            const bool filtering=!term.empty()||overviewFilter!=0;
+            ImGui::SetNextItemOpen(filtering||saved,ImGuiCond_Always);
             const bool open=ImGui::CollapsingHeader(label.c_str());
-            if(term.empty()&&open!=saved){opts.overviewOpen[group]=open;dirty=true;}
+            if(!filtering&&open!=saved){opts.overviewOpen[group]=open;dirty=true;}
             if(!open)continue;
             ImGui::PushID(group.c_str());
             // Fixed shared widths; native frame-independent header handles update the same model.
@@ -257,6 +264,7 @@
                 }ImGui::EndTable();
             }ImGui::PopID();
         }
+        if(!anyMatches)ImGui::TextDisabled("No matching icons.");
     }
     void clearDraft(){
         draft=Style{};draft.overview=false;title[0]=pattern[0]=0;edit=-1;
@@ -323,6 +331,7 @@
         if(ImGui::Checkbox("Nearest",&nearOnly)){opts.all=false;dirty=true;}sameIf(60);
         bool all=opts.all;if(ImGui::Checkbox("All",&all)){opts.all=true;dirty=true;}
         sameIf(170);toggle("Use walkable terrain",opts.walk);
+        sameIf(125);toggle("Show distance",opts.showDistance);
         section("Entity Settings");
         Style* current=nullptr;
         for(auto& s:opts.items)if(s.overview&&s.path&&s.id==pathSelection)current=&s;
