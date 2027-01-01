@@ -14,7 +14,8 @@
         bool freeze=false,reverse=false,includeInvalid=true,includeSleeping=true,includeUnknown=true;
         int source=0,type=-1;
         char search[256]{};
-        std::string message,areaName,areaHash;
+        std::string message,areaName,areaHash,selectedKey;
+
         Json baseline=nullptr,latest=nullptr,delta=nullptr;
     } explorer;
     static const char* typeText(int type){
@@ -100,7 +101,7 @@
         if(x.area!=current||!game.IsInGame()){
             x.rows.clear();x.filtered.clear();x.area=current;x.due=0;x.ready=false;
             x.roomsReady=false;x.baseline=nullptr;x.latest=nullptr;x.delta=nullptr;
-            x.message.clear();
+            x.message.clear();x.selectedKey.clear();
             if(!game.IsInGame())return;
         }
         if(!force&&(x.freeze||GetTickCount64()<x.due))return;
@@ -231,15 +232,20 @@
             if(s.source==source&&!s.byName&&s.exact&&RadarTargets::matches(s,path)){
                 explorer.message="Already in Custom: "+s.name;return;
             }
-        Style s;s.name=r.name.size()<sizeof(title)&&!r.name.empty()?r.name:"Target "+std::to_string(r.id);
-        s.match=path;s.group="Custom Icons";s.exact=true;s.overview=true;s.source=source;
-        s.x=1;s.y=58;s.sourceType=r.type;
-        opts.items.push_back(s);RadarTargets::normalizeOrder(opts);dirty=true;nextScan=0;
-        explorer.message="Added to Icon Management > Custom: "+s.name;
+        clearDraft();
+        draft.name=r.name.size()<sizeof(title)&&!r.name.empty()?r.name:"Target "+std::to_string(r.id);
+        draft.match=path;draft.exact=true;draft.overview=true;draft.source=source;
+        draft.x=1;draft.y=58;draft.sourceType=r.type;
+        snprintf(title,sizeof title,"%s",draft.name.c_str());
+        snprintf(pattern,sizeof pattern,"%s",path.c_str());
+        focusCustom=true;scrollDraft=true;
+        explorer.message.clear();
     }
     void explorerDiagnostics(){
         auto& x=explorer;
-        ImGui::TextWrapped("Capture a baseline before approaching a target, then compare before/after opening it. All data sources are captured, irrespective of display filters.");
+        section("Diagnostics");
+        ImGui::TextDisabled("Capture all data sources before and after a target interaction.");
+        if(ImGui::IsItemHovered())ImGui::SetTooltip("Capture a baseline before approaching a target, then compare before/after opening it. All data sources are captured irrespective of display filters.");
         ImGui::Text("Area rooms: %s",!x.roomsSupported?"Unsupported":x.roomsReady?"Ready":"Not ready");
         ImGui::Text("Wide scan: %s",wideScanEffective?(autoWideScan()?"Automatic (Supply Chests)":"Manual"):"Off");
         int counts[3]{},invalid=0,sleeping=0,unknown=0;
@@ -285,13 +291,16 @@
         if(ImGui::Checkbox("Request wider / sleeping entity scan",&opts.wideScan)){
             applyWideScan();dirty=true;x.due=0;
         }
-        ImGui::TextDisabled("Wider scan may increase CPU use. Wait for the next host update after toggling.");
-        if(autoWideScan())ImGui::TextDisabled("Wide scan is also requested automatically for Supply Chest completion.");
+        ImGui::SameLine();ImGui::TextDisabled("(?)");
+        if(ImGui::IsItemHovered())ImGui::SetTooltip("Wider scan may increase CPU use. Wait for the next host update. Wide scan is also requested automatically for Supply Chest completion.");
         ImGui::Checkbox("Pause",&x.freeze);ImGui::SameLine();
         bool force=ImGui::Button("Refresh");
-        ImGui::SameLine();ImGui::TextUnformatted(x.freeze?"Paused":"Live (1 s)");
+        ImGui::SameLine();ImGui::TextColored(x.freeze?ImVec4(1,.75f,.25f,1):ImVec4(.4f,.8f,.5f,1),"%s",x.freeze?"Paused":"Live (1 s)");
         refreshExplorer(force);
-        if(!x.ready)ImGui::TextDisabled("Waiting for current area data.");
+        ImGui::SameLine();if(x.ready)ImGui::Text("Area: %s",x.areaName.c_str());
+        else ImGui::TextDisabled("Waiting for current area data.");
+        if(autoWideScan()){ImGui::SameLine();ImGui::TextDisabled("Auto wide scan");}
+        ImGui::Separator();
         if(!ImGui::BeginTabBar("Data sources"))return;
         const char* tabs[]={"Entities","TGT Locations","Area Rooms","Diagnostics"};
         for(int source=0;source<4;++source){
@@ -299,50 +308,81 @@
             if(source==3){explorerDiagnostics();}
             else{
                 if(x.source!=source){x.source=source;filterExplorer();}
-                bool changed=ImGui::InputTextWithHint("##find","Search name, resource path, type or component",x.search,sizeof x.search);
+                auto before=std::string(x.search);searchBar("data","Search name, resource path, type or component...",x.search,sizeof x.search);bool changed=before!=x.search;
                 if(source==0){
-                    changed|=ImGui::Checkbox("Invalid",&x.includeInvalid);ImGui::SameLine();
-                    changed|=ImGui::Checkbox("Sleeping",&x.includeSleeping);ImGui::SameLine();
-                    changed|=ImGui::Checkbox("Unidentified",&x.includeUnknown);
-                    ImGui::SetNextItemWidth(200);
-                    if(ImGui::BeginCombo("Type",x.type<0?"All":typeText(x.type))){
+                    ImGui::TextUnformatted("Type");ImGui::SameLine();ImGui::SetNextItemWidth(140);
+                    if(ImGui::BeginCombo("##type",x.type<0?"All":typeText(x.type))){
                         for(int i=-1;i<=int(T::AzmeriWisp);++i)
                             if(ImGui::Selectable(i<0?"All":typeText(i),i==x.type)){x.type=i;changed=true;}
                         ImGui::EndCombo();
                     }
+                    sameIf(100);changed|=ImGui::Checkbox("Invalid",&x.includeInvalid);
+                    sameIf(100);changed|=ImGui::Checkbox("Sleeping",&x.includeSleeping);
+                    sameIf(130);changed|=ImGui::Checkbox("Unidentified",&x.includeUnknown);
                 }else if(source==1)ImGui::TextWrapped("Tile-centre distances are estimates. Raw SDK coordinates are in the export.");
                 else ImGui::TextWrapped(!x.roomsSupported?"Room API not supported.":!x.roomsReady?"Room data not ready.":"Room-centre distances are estimates.");
-                if(ImGui::Button(x.reverse?"Distance: farthest first":"Distance: nearest first")){x.reverse=!x.reverse;changed=true;}
+                if(ImGui::Button(x.reverse?"Farthest first":"Nearest first")){x.reverse=!x.reverse;changed=true;}
                 if(changed)filterExplorer();
-                ImGui::SameLine();ImGui::Text("%d",int(x.filtered.size()));
-                constexpr auto flags=ImGuiTableFlags_RowBg|ImGuiTableFlags_ScrollY|ImGuiTableFlags_ScrollX|
-                    ImGuiTableFlags_Resizable|ImGuiTableFlags_SizingFixedFit;
-                if(ImGui::BeginTable("Live data",source==0?8:4,flags,{0,ImGui::GetTextLineHeightWithSpacing()*18})){
-                    ImGui::TableSetupColumn("Distance",0,86);ImGui::TableSetupColumn("Actions",0,210);
-                    ImGui::TableSetupColumn("Name",0,200);ImGui::TableSetupColumn("Resource path",0,600);
-                    if(source==0){ImGui::TableSetupColumn("Type / subtype",0,200);ImGui::TableSetupColumn("Flags",0,210);
-                        ImGui::TableSetupColumn("Entity TGT path",0,400);ImGui::TableSetupColumn("Components",0,360);}
-                    ImGui::TableSetupScrollFreeze(2,1);ImGui::TableHeadersRow();
+                ImGui::SameLine();ImGui::Text("%d results",int(x.filtered.size()));
+                const auto flags=ImGuiTableFlags_RowBg|ImGuiTableFlags_ScrollY|ImGuiTableFlags_ScrollX|
+                    ImGuiTableFlags_Resizable|ImGuiTableFlags_SizingFixedFit|ImGuiTableFlags_NoSavedSettings;
+                const int cols=source==0?4:3;
+                ImGui::PushID(source);
+                if(ImGui::BeginTable("Live data",cols,flags,{0,ImGui::GetTextLineHeightWithSpacing()*18})){
+                    ImGui::TableSetupColumn("Distance",0,opts.explorerWidths[0]);
+                    ImGui::TableSetupColumn("Name / Resource path",0,opts.explorerWidths[source==0?2:source==1?3:6]);
+                    if(source==0)ImGui::TableSetupColumn("Type / Flags",0,opts.explorerWidths[4]);
+                    ImGui::TableSetupColumn("Actions",0,opts.explorerWidths[1]);
+                    ImGui::TableSetupScrollFreeze(1,1);ImGui::TableHeadersRow();
+                    auto* t=ImGui::GetCurrentTable();
+                    const int mapping[]={0,source==0?2:source==1?3:6,source==0?4:1,1};
+                    for(int i=0;i<cols;i++){
+                        if(t->Columns[i].WidthRequest>0){
+                            float next=std::clamp(t->Columns[i].WidthRequest,60.f,2400.f);
+                            if(std::abs(next-opts.explorerWidths[mapping[i]])>.5f){opts.explorerWidths[mapping[i]]=next;dirty=true;}
+                        }
+                    }
                     ImGuiListClipper clip;clip.Begin(int(x.filtered.size()));
                     while(clip.Step())for(int n=clip.DisplayStart;n<clip.DisplayEnd;++n){
                         const auto& r=x.rows[x.filtered[n]];
-                        ImGui::PushID(r.key.c_str());ImGui::TableNextRow();ImGui::TableNextColumn();
+                        ImGui::PushID(r.key.c_str());ImGui::TableNextRow(ImGuiTableRowFlags_None,2*ImGui::GetFrameHeightWithSpacing()+2*ImGui::GetStyle().CellPadding.y);ImGui::TableNextColumn();
                         if(r.position)ImGui::Text("%.1f",r.distance);else ImGui::TextUnformatted("-");
+                        ImGui::TableNextColumn();
+                        if(ImGui::Selectable((r.name+"###row").c_str(),x.selectedKey==r.key))x.selectedKey=x.selectedKey==r.key?"":r.key;
+                        ImGui::TextDisabled("%s",r.path.c_str());if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",r.path.c_str());
+                        if(source==0){
+                            ImGui::TableNextColumn();ImGui::TextUnformatted(typeText(r.type));
+                            ImGui::TextUnformatted((std::string(r.valid?"Valid":"Invalid")+(r.sleeping?" | Sleeping":"")+(r.opened?" | Opened":"")).c_str());
+                        }
                         ImGui::TableNextColumn();ImGui::BeginDisabled(r.path.empty());
                         if(ImGui::Button("Copy")){ImGui::SetClipboardText(r.path.c_str());x.message="Path copied";}
                         ImGui::SameLine();if(ImGui::Button("+ Add"))addExplorerTarget(r,source);
                         ImGui::EndDisabled();
-                        if(source==0&&!r.tgt.empty()){ImGui::SameLine();if(ImGui::Button("+ TGT"))addExplorerTarget(r,3);}
-                        auto cell=[](const std::string& value){ImGui::TableNextColumn();ImGui::AlignTextToFramePadding();
-                            ImGui::TextUnformatted(value.c_str());if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",value.c_str());};
-                        cell(r.name);cell(r.path);
-                        if(source==0){cell(std::string(typeText(r.type))+" / "+r.subtype);
-                            cell(std::string(r.valid?"Valid":"Invalid")+(r.sleeping?" | Sleeping":"")+(r.opened?" | Opened":""));
-                            cell(r.tgt);cell(r.components);}
+                        if(source==0&&!r.tgt.empty()){if(ImGui::Button("+ TGT"))addExplorerTarget(r,3);}
                         ImGui::PopID();
                     }
                     ImGui::EndTable();
                 }
+                ImGui::PopID();
+                for(int index:x.filtered){
+                    const auto& r=x.rows[index];if(r.key!=x.selectedKey)continue;
+                    section("Entity details");
+                    ImGui::TextUnformatted(r.name.c_str());
+                    ImGui::TextWrapped("Resource path: %s",r.path.c_str());
+                    if(source==0){
+                        ImGui::TextWrapped("Type / subtype: %s / %s",typeText(r.type),r.subtype.c_str());
+                        ImGui::TextWrapped("Components: %s",r.components.c_str());
+                        ImGui::TextWrapped("Entity TGT path: %s",r.tgt.c_str());
+                    }
+                    ImGui::BeginDisabled(r.path.empty());
+                    if(ImGui::Button("Copy path")){ImGui::SetClipboardText(r.path.c_str());x.message="Path copied";}
+                    ImGui::SameLine();if(ImGui::Button("Add target"))addExplorerTarget(r,source);
+                    ImGui::EndDisabled();
+                    if(source==0&&!r.tgt.empty()){ImGui::SameLine();if(ImGui::Button("+ TGT"))addExplorerTarget(r,3);}
+                    ImGui::SameLine();if(ImGui::Button("Close"))x.selectedKey.clear();
+                    break;
+                }
+
             }
             ImGui::EndTabItem();
         }

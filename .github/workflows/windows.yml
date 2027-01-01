@@ -4,7 +4,7 @@ on:
   push:
     paths: ['releases/v*.md','src/**','tests/**','tools/verify_plugin.py','build.ps1','.github/workflows/windows.yml']
 env:
-  PLUGIN_VERSION: '0.1.7'
+  PLUGIN_VERSION: '0.1.8'
 permissions:
   contents: read
 jobs:
@@ -25,6 +25,7 @@ jobs:
       - run: g++ -std=c++20 -O2 -Wall -Wextra -pedantic -Ijson/single_include/nlohmann -Ibase/POEFixer tests/targets.cpp -o target_tests && ./target_tests
       - run: g++ -std=c++20 -O2 -Wall -Wextra -pedantic -Itests/stubs -Ibase/POEFixer -Ibase/Plugins/Radar/src tests/settings.cpp -o settings_tests && ./settings_tests
       - run: g++ -std=c++20 -O2 -Wall -Wextra -pedantic tests/route_completion.cpp -o route_tests && ./route_tests
+      - run: g++ -std=c++20 -O2 -Wall -Wextra -pedantic tests/line_patterns.cpp -o line_tests && ./line_tests
   build:
     needs: unit-tests
     runs-on: windows-2022

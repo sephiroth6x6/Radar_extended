@@ -1,3 +1,39 @@
+    struct PathSink{
+        ImDrawList* dl;ImU32 color;
+        void line(RadarLine::Point a,RadarLine::Point b,float w){dl->AddLine({a.x,a.y},{b.x,b.y},color,w);}
+        void dot(RadarLine::Point p,float r){dl->AddCircleFilled({p.x,p.y},r,color,12);}
+        void triangle(RadarLine::Point a,RadarLine::Point b,RadarLine::Point c){dl->AddTriangleFilled({a.x,a.y},{b.x,b.y},{c.x,c.y},color);}
+    };
+    void drawPathPreview(const Style& s){
+        const float w=std::min(440.f,ImGui::GetContentRegionAvail().x),h=190.f;
+        if(w<80)return;
+        const auto p=ImGui::GetCursorScreenPos();
+        auto* dl=ImGui::GetWindowDrawList();
+        ImGui::Dummy({w,h});dl->PushClipRect(p,{p.x+w,p.y+h},true);
+        dl->AddRectFilled(p,{p.x+w,p.y+h},IM_COL32(9,14,20,255),4);
+        for(float x=10;x<w;x+=20)dl->AddLine({p.x+x,p.y},{p.x+x,p.y+h},IM_COL32(28,38,48,255));
+        for(float y=10;y<h;y+=20)dl->AddLine({p.x,p.y+y},{p.x+w,p.y+y},IM_COL32(28,38,48,255));
+        auto pt=[&](float x,float y){return RadarLine::Point{p.x+x*w/400.f,p.y+y};};
+        const auto ob1=pt(150,46),ob2=pt(235,174);
+        dl->AddRectFilled({ob1.x,ob1.y},{ob2.x,ob2.y},IM_COL32(48,57,65,255),3);
+        dl->AddText({ob1.x+3,ob1.y+45},IM_COL32(165,175,185,255),"Obstacle");
+        const auto color=ImGui::ColorConvertFloat4ToU32({s.color[0],s.color[1],s.color[2],1});
+        PathSink sink{dl,color};const auto origin=pt(30,130),target=pt(320,100),extra=pt(360,160);
+        const auto common=std::vector<RadarLine::Point>{origin,pt(105,130),pt(105,24)};
+        auto primary=common;primary.insert(primary.end(),{pt(280,24),pt(280,100),target});
+        RadarLine::draw(opts.walk?primary:std::vector<RadarLine::Point>{origin,target},s.lineStyle,float(s.width),sink);
+        if(opts.all){
+            // Draw only the unique branch in terrain mode, so shared segments aren't doubled.
+            auto second=std::vector<RadarLine::Point>{pt(280,24),pt(360,24),extra};
+            RadarLine::draw(opts.walk?second:std::vector<RadarLine::Point>{origin,extra},s.lineStyle,float(s.width),sink);
+            dl->AddCircleFilled({extra.x,extra.y},6,color);
+        }
+        dl->AddTriangleFilled({origin.x,origin.y-9},{origin.x+7,origin.y+7},{origin.x-7,origin.y+7},IM_COL32_WHITE);
+        dl->AddCircleFilled({target.x,target.y},6,color);
+        dl->AddText({origin.x-10,origin.y+12},IM_COL32_WHITE,"Player");
+        dl->AddText({target.x-10,target.y-21},color,"Target");
+        dl->PopClipRect();
+    }
     // One bounded flood per refresh for all requested destinations.
     struct Marker{float x,y,z;size_t style;int cell=-1;float distance=0;};
     std::vector<Marker> marks;
@@ -171,13 +207,14 @@
                 if(idx>=opts.items.size())continue;
                 auto& s=opts.items[idx];auto c=s.color;
                 ImU32 color=ImGui::ColorConvertFloat4ToU32({c[0],c[1],c[2],1});
-                ImVec2 last=origin;
+                std::vector<RadarLine::Point> screen;screen.reserve(points.size()+1);screen.push_back({origin.x,origin.y});
                 for(auto it=points.rbegin();it!=points.rend();++it){
                     const float height=ctx()->Terrain.GetTerrainHeight(int(it->x),int(it->y));
                     ImVec2 pt;
                     if(!projectTarget(view,it->x,it->y,height,pt))break;
-                    dl->AddLine(last,pt,color,float(s.width));last=pt;
+                    screen.push_back({pt.x,pt.y});
                 }
+                PathSink sink{dl,color};RadarLine::draw(screen,s.lineStyle,float(s.width),sink);
             }
         }
         for(auto& m:marks){

@@ -16,6 +16,7 @@
 #undef min
 #undef max
 #include "PathGrid.h"
+#include "LinePattern.h"
 #include "Completion.h"
 using Microsoft::WRL::ComPtr;
 using Json=nlohmann::json;

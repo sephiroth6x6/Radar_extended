@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.8](releases/v0.1.8.md) · 2027-01-01
+
+UI & Quality of Life: unified custom editor, category selection, duplicates, compact overview and general settings, adjustable locked widths, path styles and standalone preview, streamlined Entity Scan with prefilled custom drafts.
+
 ## [0.1.7](releases/v0.1.7.md) · 2026-12-30
 
 Semikolon-ODER-Regeln; einheitliche Overview-Spalten; neue Reiterstruktur; manuelle Kategorie-/Target-Sortierung ohne Änderung der Match-Priorität; separate Kategorie-JSON-Dateien mit Migration und Sicherung; Basis Radar 1.1.0 / SDK v6 (POEFixer 438).

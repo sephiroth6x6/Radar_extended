@@ -5,7 +5,9 @@
     std::string notice;
     char query[96]{},title[96]{},pattern[4096]{};
     Style draft;
-    int edit=-1,bulk=30;
+    int edit=-1;
+    uint64_t pathSelection=0;
+    bool focusCustom=false,scrollDraft=false;
     bool dirty=false,loaded=false;
     SettingsFile extendedFile;
     RadarTargets::Storage targetFiles;
@@ -35,7 +37,7 @@
     void normalizeOptions(){
         opts.limit=std::clamp(opts.limit,1,4096);
         for(auto& s:opts.items){
-            s.source=std::clamp(s.source,0,3);if(s.source!=0)s.byName=false;
+            s.lineStyle=std::clamp(s.lineStyle,0,3);s.source=std::clamp(s.source,0,3);if(s.source!=0)s.byName=false;
             s.size=std::clamp(s.size,1,128);s.width=std::clamp(s.width,1,10);
             s.x=std::clamp(s.x,0,13);s.y=std::clamp(s.y,0,76);
             if(s.file.find_first_of("/\\:")!=std::string::npos||s.file=="..")s.file.clear();
@@ -74,7 +76,7 @@
             const bool migrated=opts.targetStorage==1;
             const bool hasFiles=targetFiles.open(home,opts);
             if(!hasFiles){
-                if(migrated)throw std::runtime_error("Target directory is empty. Restore targets from backup before restarting.");
+                if(migrated&&!opts.emptyCategories)throw std::runtime_error("Target directory is empty. Restore targets from backup before restarting.");
                 if(state==SettingsFile::State::Missing)defaultOptions();
             }
             normalizeOptions();
@@ -97,7 +99,7 @@
     static ImVec2 uv(const Style& s,int corner=0){
         return s.file.empty()?ImVec2((s.x+corner)/14.f,(s.y+corner)/77.f):ImVec2(float(corner),float(corner));
     }
-    void selector(Style& s){
+    void selector(Style& s,bool persistent=true){
         auto id=image(s);
         if(id?ImGui::ImageButton("select",id,{23,23},uv(s),uv(s,1)):ImGui::Button("Icon"))ImGui::OpenPopup("picker");
         if(ImGui::BeginPopup("picker")){
@@ -106,7 +108,7 @@
                 Style local;local.file=utf(it->path().filename().wstring());
                 if(auto tex=image(local)){
                     ImGui::Image(tex,{22,22});ImGui::SameLine();
-                    if(ImGui::Selectable(local.file.c_str())){s.file=local.file;dirty=true;}
+                    if(ImGui::Selectable(local.file.c_str())){s.file=local.file;if(persistent)dirty=true;}
                 }
             }
             // Keep the 14 atlas columns at normal widths. Only the visual
@@ -130,7 +132,7 @@
                     if(j%columns)ImGui::SameLine(0,gap);
                     cell.x=j%14;cell.y=j/14;ImGui::PushID(j);
                     if(ImGui::ImageButton("i",atlas,{22,22},uv(cell),uv(cell,1))){
-                        s.file.clear();s.x=cell.x;s.y=cell.y;dirty=true;ImGui::CloseCurrentPopup();}
+                        s.file.clear();s.x=cell.x;s.y=cell.y;if(persistent)dirty=true;ImGui::CloseCurrentPopup();}
                     ImGui::PopID();
                 }
             }ImGui::EndChild();
@@ -150,39 +152,105 @@
         }catch(...){notice="Import failed. Check filename, Windows image codec and 2 MB limit.";}
     }
     void toggle(const char* label,bool& b){dirty|=ImGui::Checkbox(label,&b);}
+    void section(const char* label){ImGui::Spacing();ImGui::SeparatorText(label);}
+    void sameIf(float needed){if(ImGui::GetCursorScreenPos().x+ImGui::GetContentRegionAvail().x-ImGui::GetItemRectMax().x>needed)ImGui::SameLine();}
+    void searchBar(const char* id,const char* hint,char* text,size_t size,float reserve=0){
+        ImGui::PushID(id);
+        const float h=ImGui::GetFrameHeight(),avail=ImGui::GetContentRegionAvail().x-reserve;
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,4.f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize,1.f);
+        auto pos=ImGui::GetCursorScreenPos();
+        auto* dl=ImGui::GetWindowDrawList();
+        const auto color=ImGui::GetColorU32(ImGuiCol_TextDisabled);
+        ImGui::Dummy({h,h});dl->AddCircle({pos.x+h*.43f,pos.y+h*.42f},h*.22f,color,16,1.8f);
+        dl->AddLine({pos.x+h*.57f,pos.y+h*.57f},{pos.x+h*.78f,pos.y+h*.78f},color,1.8f);
+        ImGui::SameLine();ImGui::SetNextItemWidth(std::max(40.f,avail-h*2-2*ImGui::GetStyle().ItemSpacing.x));ImGui::InputTextWithHint("##search",hint,text,size);
+        ImGui::SameLine();if(ImGui::Button("x",{h,0}))text[0]=0;
+        if(ImGui::IsItemHovered())ImGui::SetTooltip("Clear search");
+        ImGui::PopStyleVar(2);ImGui::PopID();
+    }
     void overview(){
-        ImGui::InputTextWithHint("##filter","Search icons",query,sizeof query);
-        ImGui::SetNextItemWidth(90);ImGui::InputInt("Set all size",&bulk);ImGui::SameLine();
-        if(ImGui::Button("Apply")){for(auto& s:opts.items)if(s.overview)s.size=std::clamp(bulk,1,128);dirty=true;}
+        const float h=ImGui::GetFrameHeight(),spacing=ImGui::GetStyle().ItemSpacing.x;
+        const bool inlineButtons=ImGui::GetContentRegionAvail().x>300;
+        searchBar("overview","Search icons...",query,sizeof query,inlineButtons?2*(h+spacing):0);
+        if(inlineButtons)ImGui::SameLine();
+        auto expandButton=[&](bool open){
+            const auto p=ImGui::GetCursorScreenPos();
+            if(ImGui::Button(open?"##expand":"##collapse",{h,h})){for(auto& g:opts.groupOrder)opts.overviewOpen[g]=open;dirty=true;}
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",open?"Expand all":"Collapse all");
+            const auto color=ImGui::GetColorU32(ImGuiCol_Text);
+            auto* dl=ImGui::GetWindowDrawList();
+            for(float yy:{h*.33f,h*.58f}){
+                const float y=p.y+yy,dy=open?h*.14f:-h*.14f;
+                dl->AddLine({p.x+h*.28f,y},{p.x+h*.5f,y+dy},color,1.6f);
+                dl->AddLine({p.x+h*.5f,y+dy},{p.x+h*.72f,y},color,1.6f);
+            }
+        };
+        expandButton(true);ImGui::SameLine();expandButton(false);
+        const char* names[]={"Name","Icon","Size (px)","Visible","Pathing"};
+        const auto term=lower(query);
         for(const auto& group:opts.groupOrder){
-            const auto ids=RadarTargets::members(opts,group);
-            if(std::none_of(ids.begin(),ids.end(),[&](size_t i){return opts.items[i].overview;}))continue;
+            auto ids=RadarTargets::members(opts,group);
+            ids.erase(std::remove_if(ids.begin(),ids.end(),[&](size_t i){const auto& s=opts.items[i];return !s.overview||lower(s.name).find(term)==std::string::npos;}),ids.end());
+            if(ids.empty())continue;
             const std::string label=opts.groups.at(group)+"###overview_"+group;
-            if(!ImGui::CollapsingHeader(label.c_str(),ImGuiTreeNodeFlags_DefaultOpen))continue;
+            const bool saved=opts.overviewOpen.count(group)?opts.overviewOpen.at(group):true;
+            ImGui::SetNextItemOpen(!term.empty()||saved,ImGuiCond_Always);
+            const bool open=ImGui::CollapsingHeader(label.c_str());
+            if(term.empty()&&open!=saved){opts.overviewOpen[group]=open;dirty=true;}
+            if(!open)continue;
             ImGui::PushID(group.c_str());
-            // All categories use the same fixed proportions, independent of their contents.
-            if(ImGui::BeginTable("items",5,ImGuiTableFlags_RowBg|ImGuiTableFlags_SizingStretchSame|ImGuiTableFlags_NoSavedSettings)){
-                ImGui::TableSetupColumn("Name",ImGuiTableColumnFlags_WidthStretch,3.8f);
-                ImGui::TableSetupColumn("Icon",ImGuiTableColumnFlags_WidthStretch,1.f);
-                ImGui::TableSetupColumn("Size (px)",ImGuiTableColumnFlags_WidthStretch,2.f);
-                ImGui::TableSetupColumn("Visible",ImGuiTableColumnFlags_WidthStretch,1.3f);
-                ImGui::TableSetupColumn("Pathing",ImGuiTableColumnFlags_WidthStretch,1.3f);
-                ImGui::TableHeadersRow();
+            // Fixed shared widths; native frame-independent header handles update the same model.
+            const float total=std::accumulate(opts.columnWidths.begin(),opts.columnWidths.end(),0.f)+10*ImGui::GetStyle().CellPadding.x;
+            const bool narrow=total>ImGui::GetContentRegionAvail().x;
+            const auto flags=ImGuiTableFlags_RowBg|ImGuiTableFlags_SizingFixedFit|ImGuiTableFlags_NoSavedSettings|ImGuiTableFlags_NoKeepColumnsVisible|
+                (narrow?ImGuiTableFlags_ScrollX:ImGuiTableFlags_NoHostExtendX);
+            const float rowH=std::max(ImGui::GetFrameHeight(),23.f+2*ImGui::GetStyle().FramePadding.y)+2*ImGui::GetStyle().CellPadding.y;
+            const float tableH=narrow?rowH*(ids.size()+1)+ImGui::GetStyle().ScrollbarSize+6:0;
+            if(ImGui::BeginTable("items",5,flags,{narrow?0.f:total,tableH},narrow?total:0.f)){
+                for(int col=0;col<5;col++)ImGui::TableSetupColumn(names[col],ImGuiTableColumnFlags_WidthFixed,opts.columnWidths[col]);
+                // Do not let per-category internal state retain a stale width.
+                auto* table=ImGui::GetCurrentTable();
+                for(int col=0;col<5;col++)table->Columns[col].WidthRequest=opts.columnWidths[col];
+                ImGui::TableNextRow(ImGuiTableRowFlags_Headers,ImGui::GetFrameHeight());
+                for(int col=0;col<5;col++){
+                    ImGui::TableSetColumnIndex(col);ImGui::TextUnformatted(names[col]);
+                    if(!opts.lockColumns){
+                        auto* t=ImGui::GetCurrentTable();
+                        const float edge=t->Columns[col].MaxX;
+                        const float y=ImGui::GetItemRectMin().y;
+                        const auto after=ImGui::GetCursorScreenPos();
+                        ImGui::SetCursorScreenPos({edge-7,y});
+                        ImGui::PushID(col);
+                        ImGui::InvisibleButton("##resize",{7,ImGui::GetTextLineHeight()});
+                        if(ImGui::IsItemHovered()||ImGui::IsItemActive()){
+                            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+                            ImGui::GetWindowDrawList()->AddLine({edge-2,y},{edge-2,y+ImGui::GetTextLineHeight()},ImGui::GetColorU32(ImGuiCol_SeparatorActive),2);
+                        }
+                        float& w=opts.columnWidths[col];
+                        if(ImGui::IsItemHovered()&&ImGui::IsMouseDoubleClicked(0)){
+                            float fit=RadarTargets::defaultColumnWidths[col];
+                            if(col==0){fit=ImGui::CalcTextSize("Name").x+18;for(auto& item:opts.items)if(item.overview)fit=std::max(fit,ImGui::CalcTextSize(item.name.c_str()).x+18);}
+                            w=std::clamp(fit,RadarTargets::minColumnWidths[col],1200.f);dirty=true;
+                        }else if(ImGui::IsItemActive()&&ImGui::IsMouseDragging(0)){
+                            float next=std::clamp(w+ImGui::GetIO().MouseDelta.x,RadarTargets::minColumnWidths[col],1200.f);
+                            if(next!=w){w=next;dirty=true;}
+                        }
+                        ImGui::PopID();ImGui::SetCursorScreenPos(after);
+                    }
+                }
                 for(size_t i:ids){
                     auto& s=opts.items[i];
-                    if(!s.overview||lower(s.name).find(lower(query))==std::string::npos)continue;
                     const float frame=ImGui::GetFrameHeight();
                     const float button=23.f+2*ImGui::GetStyle().FramePadding.y;
                     const float height=std::max(frame,button);
                     ImGui::TableNextRow(ImGuiTableRowFlags_None,height+2*ImGui::GetStyle().CellPadding.y);
-                    auto column=[height](float itemHeight){
-                        ImGui::TableNextColumn();
-                        ImGui::SetCursorPosY(ImGui::GetCursorPosY()+std::floor((height-itemHeight)*.5f));
-                    };
+                    auto column=[height](float itemHeight){ImGui::TableNextColumn();ImGui::SetCursorPosY(ImGui::GetCursorPosY()+std::floor((height-itemHeight)*.5f));};
                     ImGui::PushID(&s);
                     column(ImGui::GetTextLineHeight());ImGui::TextUnformatted(s.name.c_str());
+                    if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",s.name.c_str());
                     column(button);selector(s);
-                    column(frame);ImGui::SetNextItemWidth(std::min(115.f,ImGui::GetContentRegionAvail().x));
+                    column(frame);ImGui::SetNextItemWidth(std::max(1.f,std::min(115.f,ImGui::GetContentRegionAvail().x)));
                     dirty|=ImGui::SliderInt("##size",&s.size,1,128,"%d",ImGuiSliderFlags_AlwaysClamp);
                     column(frame);toggle("##visible",s.visible);column(frame);
                     if(s.originalName!="Self"||!s.match.empty())toggle("##path",s.path);ImGui::PopID();
@@ -190,59 +258,91 @@
             }ImGui::PopID();
         }
     }
-    void clearDraft(){draft=Style{};draft.overview=false;title[0]=pattern[0]=0;edit=-1;}
+    void clearDraft(){
+        draft=Style{};draft.overview=false;title[0]=pattern[0]=0;edit=-1;
+        draft.group=opts.groups.count(selectedGroup)?selectedGroup:opts.groupOrder.empty()?"":opts.groupOrder.front();
+    }
+    void beginEdit(size_t i,bool copy=false){
+        if(i>=opts.items.size())return;
+        if(opts.items[i].name.size()>=sizeof title||opts.items[i].match.size()>=sizeof pattern){notice="Target is too long to edit in this form.";return;}
+        draft=copy?RadarTargets::duplicate(opts.items[i]):opts.items[i];edit=copy?-1:int(i);
+        snprintf(title,sizeof title,"%s",draft.name.c_str());snprintf(pattern,sizeof pattern,"%s",draft.match.c_str());
+        scrollDraft=true;
+    }
     void custom(){
         groupManager();
-        if(!ImGui::CollapsingHeader("Custom Targets",ImGuiTreeNodeFlags_DefaultOpen))return;
-        if(ImGui::Button("Import icon"))importIcon();ImGui::SameLine();selector(draft);
-        ImGui::InputText("Target name",title,sizeof title);ImGui::InputTextWithHint("Match","Metadata/path;Metadata/other",pattern,sizeof pattern);
+        section(edit<0?"Add target":"Edit target");
+        if(scrollDraft){ImGui::SetScrollHereY(0.15f);scrollDraft=false;}
+        ImGui::BeginGroup();ImGui::TextUnformatted("Target name");
+        ImGui::SetNextItemWidth(std::min(250.f,ImGui::GetContentRegionAvail().x));ImGui::InputText("##targetName",title,sizeof title);
+        ImGui::EndGroup();sameIf(250);
+        ImGui::BeginGroup();ImGui::TextUnformatted("Category");ImGui::SetNextItemWidth(std::min(240.f,ImGui::GetContentRegionAvail().x));
+        const auto category=opts.groups.find(draft.group);
+        if(ImGui::BeginCombo("##category",category==opts.groups.end()?"Select category":category->second.c_str())){
+            for(auto& g:opts.groupOrder)if(ImGui::Selectable(opts.groups.at(g).c_str(),draft.group==g))draft.group=g;
+            ImGui::EndCombo();
+        }
+        ImGui::EndGroup();
+        ImGui::TextUnformatted("Metadata path / Match");
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextMultiline("##match",pattern,sizeof pattern,{0,ImGui::GetTextLineHeightWithSpacing()*3});
         ImGui::TextDisabled("Separate alternatives with ; (OR).");
         const char* sources[]={"Entity metadata / name","TGT Locations (tile centre)","Area Rooms (room centre)","Entity TGT path"};
-        if(ImGui::Combo("Source",&draft.source,sources,4)&&draft.source!=0)draft.byName=false;
-        ImGui::BeginDisabled(draft.source!=0);
-        ImGui::Checkbox("Name (player name or metadata basename)",&draft.byName);
-        ImGui::EndDisabled();
+        ImGui::TextUnformatted("Source");ImGui::SetNextItemWidth(std::min(290.f,ImGui::GetContentRegionAvail().x));
+        if(ImGui::Combo("##source",&draft.source,sources,4)&&draft.source!=0)draft.byName=false;
+        if(draft.source==0)ImGui::Checkbox("Name (player name or metadata basename)",&draft.byName);
         if(draft.source==1||draft.source==2)ImGui::TextWrapped("Approximate static target. Chest opening state is not known.");
-        ImGui::Checkbox("Exact match",&draft.exact);ImGui::SameLine();ImGui::Checkbox("add to overview",&draft.overview);
-        ImGui::Checkbox("Visible",&draft.visible);ImGui::SameLine();ImGui::Checkbox("Pathing",&draft.path);
-        ImGui::SliderInt("Size",&draft.size,1,128,"%d",ImGuiSliderFlags_AlwaysClamp);
-        if(ImGui::Button(edit<0?"Add target":"Save target")&&title[0]&&!RadarTargets::terms(pattern).empty()){
-            draft.name=title;draft.match=pattern;if(edit<0)draft.group="Custom Icons";
-            if(edit<0)opts.items.push_back(draft);else {draft.displayOrder=opts.items[edit].displayOrder;opts.items[edit]=draft;}
-            RadarTargets::normalizeOrder(opts);
-            clearDraft();dirty=true;
-        }ImGui::SameLine();if(ImGui::Button("Cancel"))clearDraft();
-        for(const auto& group:opts.groupOrder)for(size_t i:RadarTargets::members(opts,group)){
-            auto& s=opts.items[i];if(s.match.empty())continue;
-            ImGui::PushID(int(i));ImGui::Separator();ImGui::Text("%s  |  %s  |  %s",s.name.c_str(),sourceText(s.source),s.match.c_str());
-            toggle("add to overview",s.overview);ImGui::SameLine();toggle("Visible",s.visible);ImGui::SameLine();toggle("Pathing",s.path);
-            ImGui::SameLine();if(ImGui::Button("Edit")){
-                edit=i;draft=s;snprintf(title,sizeof title,"%s",s.name.c_str());snprintf(pattern,sizeof pattern,"%s",s.match.c_str());}
-            ImGui::SameLine();bool del=ImGui::Button("Delete");ImGui::PopID();
-            if(del){opts.items.erase(opts.items.begin()+i);clearDraft();RadarTargets::normalizeOrder(opts);dirty=true;return;}
+        ImGui::Checkbox("Exact match",&draft.exact);sameIf(140);ImGui::Checkbox("Add to overview",&draft.overview);
+        sameIf(100);ImGui::Checkbox("Visible",&draft.visible);sameIf(90);
+        ImGui::BeginDisabled(draft.originalName=="Self"&&RadarTargets::terms(pattern).empty());ImGui::Checkbox("Pathing",&draft.path);ImGui::EndDisabled();
+        section("Icon Settings");
+        selector(draft,false);ImGui::SameLine();if(ImGui::Button("Import icon"))importIcon();
+        ImGui::SetNextItemWidth(160);ImGui::SliderInt("Size",&draft.size,1,128,"%d",ImGuiSliderFlags_AlwaysClamp);
+        const bool valid=title[0]&&opts.groups.count(draft.group)&&(!RadarTargets::terms(pattern).empty()||(edit>=0&&!draft.originalName.empty()));
+        ImGui::BeginDisabled(!valid);
+        if(ImGui::Button(edit<0?"Add target":"Save changes")){
+            draft.name=title;draft.match=RadarTargets::terms(pattern).empty()?std::string{}:std::string(pattern);
+            if(RadarTargets::terms(draft.match).empty()&&draft.originalName=="Self")draft.path=false;
+            if(edit<0){draft.id=0;draft.displayOrder=-1;opts.items.push_back(draft);}
+            else {draft.displayOrder=opts.items[edit].group==draft.group?opts.items[edit].displayOrder:-1;opts.items[edit]=draft;}
+            selectedGroup=draft.group;RadarTargets::normalizeOrder(opts);clearDraft();dirty=true;
+        }
+        ImGui::EndDisabled();ImGui::SameLine();if(ImGui::Button("Cancel"))clearDraft();
+        if(edit>=0){
+            ImGui::SameLine();if(ImGui::Button("Delete"))ImGui::OpenPopup("Delete target?");
+            if(ImGui::BeginPopupModal("Delete target?",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
+                ImGui::Text("Delete %s?",opts.items[edit].name.c_str());
+                if(ImGui::Button("Confirm delete")){opts.items.erase(opts.items.begin()+edit);clearDraft();RadarTargets::normalizeOrder(opts);dirty=true;ImGui::CloseCurrentPopup();}
+                ImGui::SameLine();if(ImGui::Button("Cancel"))ImGui::CloseCurrentPopup();ImGui::EndPopup();
+            }
         }
     }
     void pathing(){
+        section("Pathing Settings");
         bool nearOnly=!opts.all;
-        if(ImGui::Checkbox("nearest",&nearOnly)){opts.all=false;dirty=true;}ImGui::SameLine();
-        bool all=opts.all;if(ImGui::Checkbox("all",&all)){opts.all=true;dirty=true;}
-        toggle("Use walkable terrain",opts.walk);
-        if(ImGui::BeginCombo("Add path","Select entity")){
-            for(const auto& group:opts.groupOrder)for(size_t i:RadarTargets::members(opts,group)){
-                auto& s=opts.items[i];if(s.path||(s.originalName=="Self"&&s.match.empty()))continue;
-                ImGui::PushID(&s);if(ImGui::Selectable(s.name.c_str())){dirty=true;s.path=true;}ImGui::PopID();}
-            ImGui::EndCombo();
+        if(ImGui::Checkbox("Nearest",&nearOnly)){opts.all=false;dirty=true;}sameIf(60);
+        bool all=opts.all;if(ImGui::Checkbox("All",&all)){opts.all=true;dirty=true;}
+        sameIf(170);toggle("Use walkable terrain",opts.walk);
+        section("Entity Settings");
+        Style* current=nullptr;
+        for(auto& s:opts.items)if(s.overview&&s.path&&s.id==pathSelection)current=&s;
+        if(!current)for(auto& s:opts.items)if(s.overview&&s.path){current=&s;pathSelection=s.id;break;}
+        ImGui::TextUnformatted("Select entity");ImGui::SameLine(120);
+        ImGui::SetNextItemWidth(280);
+        if(ImGui::BeginCombo("##entity",current?current->name.c_str():"No enabled targets")){
+            for(auto& g:opts.groupOrder)for(size_t i:RadarTargets::members(opts,g)){
+                auto& s=opts.items[i];if(!s.overview||!s.path)continue;
+                ImGui::PushID(&s);if(ImGui::Selectable(s.name.c_str(),s.id==pathSelection)){pathSelection=s.id;current=&s;}ImGui::PopID();
+            }ImGui::EndCombo();
         }
-        for(const auto& group:opts.groupOrder)for(size_t i:RadarTargets::members(opts,group)){
-            auto& s=opts.items[i];if(!s.path)continue;
-            ImGui::PushID(&s);ImGui::Separator();
-            if(auto id=image(s)){ImGui::Image(id,{20,20},uv(s),uv(s,1));ImGui::SameLine();}
-            ImGui::TextUnformatted(s.name.c_str());ImGui::SameLine();
-            dirty|=ImGui::ColorEdit3("Line color",s.color.data(),ImGuiColorEditFlags_NoInputs);
-            ImGui::SameLine();ImGui::SetNextItemWidth(145);
-            dirty|=ImGui::SliderInt("Line width",&s.width,1,10,"%d px",ImGuiSliderFlags_AlwaysClamp);
-            ImGui::SameLine();if(ImGui::Button("x")){s.path=false;dirty=true;}
-            ImGui::PopID();
-        }
+        if(!current)return;
+        ImGui::TextUnformatted("Line color");ImGui::SameLine(120);
+        dirty|=ImGui::ColorEdit3("##lineColor",current->color.data(),ImGuiColorEditFlags_NoInputs);
+        ImGui::TextUnformatted("Line width");ImGui::SameLine(120);ImGui::SetNextItemWidth(160);
+        dirty|=ImGui::SliderInt("##lineWidth",&current->width,1,10,"%d px",ImGuiSliderFlags_AlwaysClamp);
+        ImGui::TextUnformatted("Line style");ImGui::SameLine(120);ImGui::SetNextItemWidth(240);
+        const char* styles[]={"Solid","Dashed","Dotted","Directional arrows"};
+        dirty|=ImGui::Combo("##lineStyle",&current->lineStyle,styles,4);
+        section("Pathing Preview");
+        drawPathPreview(*current);
     }
-

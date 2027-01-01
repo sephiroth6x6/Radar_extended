@@ -26,6 +26,7 @@
 #include "Extended.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cmath>
@@ -72,38 +73,37 @@ public:
         if(!notice.empty())ImGui::TextWrapped("%s",notice.c_str());
         if(!loaded||!ImGui::BeginTabBar("Radar extended"))return;
         if(ImGui::BeginTabItem("General Settings")){
-            toggle("Enable Radar Overlay",opts.overlay);
-            toggle("Terrain overlay",m_s.DrawWalkable);
+            section("Radar Overlay");
+            toggle("Enable Radar Overlay",opts.overlay);sameIf(150);
+            toggle("Terrain overlay",m_s.DrawWalkable);sameIf(120);
             dirty|=ImGui::ColorEdit4("Terrain color",&m_s.WalkableColor.x,ImGuiColorEditFlags_NoInputs);
-            toggle("Hide in towns and hideouts",opts.town);
-            toggle("Hide when alt-tabbed",opts.foreground);
+            section("Visibility");
+            toggle("Hide in towns and hideouts",opts.town);sameIf(180);
+            toggle("Hide when alt-tabbed",opts.foreground);sameIf(110);
             toggle("Hide on pause",opts.pause);
+            section("Performance");ImGui::SetNextItemWidth(160);
             dirty|=ImGui::SliderInt("Max entities",&opts.limit,1,4096,"%d",ImGuiSliderFlags_AlwaysClamp);
+            section("Radar Filters");
+            toggle("Monsters",m_s.DrawMonsters);sameIf(90);toggle("NPCs",m_s.DrawNpcs);sameIf(95);
+            toggle("Chests",m_s.DrawChests);sameIf(120);toggle("Transitions",m_s.DrawTransitions);
+            section("Completion Settings");
+            toggle("Include opened chests",opts.opened);sameIf(190);toggle("Hide completed mechanics",opts.hideCompleted);
+            section("Layout Settings");
+            toggle("Lock column widths",opts.lockColumns);
+            ImGui::BeginDisabled(opts.lockColumns);
+            if(ImGui::Button("Reset column widths")){opts.columnWidths=RadarTargets::defaultColumnWidths;dirty=true;}
+            ImGui::EndDisabled();
             ImGui::EndTabItem();
         }
-        if(ImGui::BeginTabItem("Icon Management")){
+        if(ImGui::BeginTabItem("Icon Management",nullptr,focusCustom?ImGuiTabItemFlags_SetSelected:0)){
             if(ImGui::BeginTabBar("icons")){
                 if(ImGui::BeginTabItem("Overview")){overview();ImGui::EndTabItem();}
                 if(ImGui::BeginTabItem("Pathing")){pathing();ImGui::EndTabItem();}
-                if(ImGui::BeginTabItem("Custom")){custom();ImGui::EndTabItem();}
+                if(ImGui::BeginTabItem("Custom",nullptr,focusCustom?ImGuiTabItemFlags_SetSelected:0)){focusCustom=false;custom();ImGui::EndTabItem();}
                 ImGui::EndTabBar();
             }ImGui::EndTabItem();
         }
-        if(ImGui::BeginTabItem("Entity Scan")){
-            if(ImGui::BeginTabBar("Object views")){
-                if(ImGui::BeginTabItem("Data Explorer")){
-                    entityExplorer();ImGui::EndTabItem();
-                }
-                if(ImGui::BeginTabItem("Filters")){
-                    toggle("Monsters",m_s.DrawMonsters);toggle("NPCs",m_s.DrawNpcs);
-                    toggle("Chests",m_s.DrawChests);toggle("Include opened chests",opts.opened);
-                    toggle("Hide completed mechanics",opts.hideCompleted);
-                    toggle("Transitions",m_s.DrawTransitions);ImGui::EndTabItem();
-                }
-                ImGui::EndTabBar();
-            }
-            ImGui::EndTabItem();
-        }
+        if(ImGui::BeginTabItem("Entity Scan")){entityExplorer();ImGui::EndTabItem();}
         ImGui::EndTabBar();
         if(dirty){applyWideScan();nextScan=0;if(!ImGui::IsAnyItemActive()){save();saveBaseSettings();}}
     }
@@ -349,7 +349,7 @@ extern "C" PLUGIN_API void DestroyPlugin(PluginSDK::Plugin* p) {
 POEFIXER_PLUGIN_INFO(
     "Radar_extended",
     "Radar extended",
-    "0.1.7",
+    "0.1.8",
     "sephiroth6x6 / POEFixer",
     "Draws nearby monsters, NPCs, chests, area transitions and the walkable map on the in-game large map.")
 

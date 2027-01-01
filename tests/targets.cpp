@@ -59,5 +59,22 @@ int main(){
     assert(safeStem("CON")=="_CON"&&safeStem("x/y")=="x_y");
     o.groups["base"]="A/B";o.groups["league"]="A_B";
     assert(encode(o).size()==3);
+    // v0.1.8: old JSON defaults, identities, independent duplicate and layout persistence.
+    Json prev=o.items.front();prev.erase("id");prev.erase("lineStyle");
+    assert(prev.get<Style>().lineStyle==0&&prev.get<Style>().id==0);
+    auto id=o.items.front().id;assert(id!=0);
+    auto copy=duplicate(o.items.front());assert(copy.id==0&&copy.name==o.items.front().name&&copy.color==o.items.front().color);
+    copy.match="New";copy.lineStyle=3;o.items.push_back(copy);normalizeOrder(o);
+    assert(o.items.back().id!=0&&o.items.back().id!=id&&o.items.front().id==id);
+    assert(o.items.front().match!="New");
+    o.columnWidths[0]=240;o.lockColumns=true;o.overviewOpen["base"]=false;
+    auto config=general(o).get<Options>();
+    assert(config.columnWidths[0]==240&&config.lockColumns&&!config.overviewOpen.at("base"));
+    decode(encode(o),config);assert(config.items.back().lineStyle==3&&config.items.back().id==o.items.back().id);
+    assert(deleteEmptyGroup(o,"empty")&&!o.groups.count("empty"));
+    assert(!deleteEmptyGroup(o,"base"));
+    Options empty;empty.groups["custom"]="Custom Icons";normalizeOrder(empty);
+    assert(deleteEmptyGroup(empty,"custom")&&empty.emptyCategories&&encode(empty).empty());
+    assert(general(empty).get<Options>().emptyCategories);
     std::cout<<"Target OR matching, independent sorting, migration, JSON roundtrip, rename, recovery and protection passed\n";
 }

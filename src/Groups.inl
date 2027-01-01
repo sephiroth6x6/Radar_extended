@@ -16,9 +16,8 @@
             if(s.match.empty()&&s.originalName.empty())s.originalName=s.name;
             opts.groups.try_emplace(s.group,defaultGroupName(s.group));
         }
-        opts.groups.try_emplace("Custom Icons","Custom Icons");
         RadarTargets::normalizeOrder(opts);
-        selectedGroup=opts.groups.count("BaseIcons")?"BaseIcons":opts.groups.begin()->first;
+        selectedGroup=opts.groups.count("BaseIcons")?"BaseIcons":opts.groupOrder.empty()?"":opts.groupOrder.front();
         renameIndex=-1;requestRename=false;
     }
     bool moveEntity(int i,const std::string& target){
@@ -51,7 +50,7 @@
                 int n=1;
                 do{renameGroup="user_"+std::to_string(n++);}while(opts.groups.count(renameGroup));
             }
-            opts.groups[renameGroup]=value;selectedGroup=renameGroup;RadarTargets::normalizeOrder(opts);
+            opts.groups[renameGroup]=value;selectedGroup=renameGroup;if(edit<0)draft.group=selectedGroup;RadarTargets::normalizeOrder(opts);
         }
         dirty=true;return true;
     }
@@ -60,7 +59,19 @@
         ImGui::TextWrapped("Drag categories or targets above/below rows to reorder. Drop a target on another category to move it. Detection priority stays unchanged.");
         if(ImGui::Button("+ Category"))startRename(-1,"");
         ImGui::SameLine();
+        ImGui::BeginDisabled(!opts.groups.count(selectedGroup));
         if(ImGui::Button("Rename category"))startRename(-1,selectedGroup);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!opts.groups.count(selectedGroup)||!RadarTargets::members(opts,selectedGroup).empty());
+        if(ImGui::Button("Delete category")){
+            if(RadarTargets::deleteEmptyGroup(opts,selectedGroup)){
+                selectedGroup=opts.groupOrder.empty()?"":opts.groupOrder.front();
+                if(!opts.groups.count(draft.group))draft.group=selectedGroup;
+                dirty=true;
+            }
+        }
+        ImGui::EndDisabled();
         const float h=ImGui::GetFrameHeightWithSpacing()*8;
         if(ImGui::BeginChild("categories",{ImGui::GetContentRegionAvail().x*.38f,h},ImGuiChildFlags_Borders)){
             const auto order=opts.groupOrder;
@@ -69,7 +80,7 @@
                 int count=0;for(auto& s:opts.items)count+=s.group==key;
                 ImGui::PushID(key.c_str());
                 std::string caption=label+" ("+std::to_string(count)+")###category";
-                if(ImGui::Selectable(caption.c_str(),selectedGroup==key,0,{0,ImGui::GetFrameHeight()}))selectedGroup=key;
+                if(ImGui::Selectable(caption.c_str(),selectedGroup==key,0,{0,ImGui::GetFrameHeight()})){selectedGroup=key;if(edit<0)draft.group=key;}
                 const bool after=ImGui::GetMousePos().y>(ImGui::GetItemRectMin().y+ImGui::GetItemRectMax().y)*.5f;
                 if(ImGui::BeginDragDropSource()){
                     ImGui::SetDragDropPayload("RADAR_CATEGORY",key.c_str(),key.size()+1);
@@ -95,7 +106,7 @@
                 const int i=int(index);auto& s=opts.items[index];
                 empty=false;ImGui::PushID(i);
                 if(auto tex=image(s)){ImGui::Image(tex,{20,20},uv(s),uv(s,1));ImGui::SameLine();}
-                const float width=std::max(32.f,ImGui::GetContentRegionAvail().x-ImGui::CalcTextSize("Rename").x-2*ImGui::GetStyle().FramePadding.x-ImGui::GetStyle().ItemSpacing.x);
+                const float width=std::max(32.f,ImGui::GetContentRegionAvail().x-ImGui::CalcTextSize("Edit").x-ImGui::CalcTextSize("Duplicate").x-4*ImGui::GetStyle().FramePadding.x-2*ImGui::GetStyle().ItemSpacing.x);
                 ImGui::Selectable((s.name+"###member").c_str(),false,0,{width,ImGui::GetFrameHeight()});
                 const bool after=ImGui::GetMousePos().y>(ImGui::GetItemRectMin().y+ImGui::GetItemRectMax().y)*.5f;
                 if(ImGui::BeginDragDropSource()){
@@ -111,7 +122,8 @@
                     }
                     ImGui::EndDragDropTarget();
                 }
-                ImGui::SameLine();if(ImGui::Button("Rename"))startRename(i,"");
+                ImGui::SameLine();if(ImGui::Button("Edit"))beginEdit(index);
+                ImGui::SameLine();if(ImGui::Button("Duplicate"))beginEdit(index,true);
                 ImGui::PopID();
             }
             if(empty)ImGui::TextDisabled("Empty category");
